@@ -31,11 +31,30 @@ $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Pa
 $buildDir = Join-Path $targetDir $BuildProfile
 $system32 = Join-Path $env:SystemRoot "System32"
 
-# A restored build cache (CI) counts sherpa-onnx-sys as built, so its build
-# script doesn't run and the DLLs it copies aren't there. Clean just that
-# package and build it again.
-if (-not (Test-Path (Join-Path $buildDir "sherpa-onnx-c-api.dll"))) {
-  Write-Host "The DLLs aren't in $buildDir yet; rebuilding sherpa-onnx-sys..."
+# sherpa-onnx-sys downloads its libraries into target/sherpa-onnx-prebuilt and
+# copies the DLLs to target/<profile> only when its build script runs. A
+# restored build cache (CI) skips that script, and can bring back the download
+# folder without its DLLs, in which case the script finds nothing to copy.
+$sherpaDlls = @("onnxruntime.dll", "onnxruntime_providers_shared.dll", "sherpa-onnx-c-api.dll", "sherpa-onnx-cxx-api.dll")
+$prebuilt = Join-Path $targetDir "sherpa-onnx-prebuilt"
+function Test-SherpaDlls { -not ($sherpaDlls | Where-Object { -not (Test-Path (Join-Path $buildDir $_)) }) }
+function Copy-FromPrebuilt {
+  $lib = Get-ChildItem -Path $prebuilt -Directory -ErrorAction SilentlyContinue |
+    ForEach-Object { Join-Path $_.FullName "lib" } |
+    Where-Object { Test-Path (Join-Path $_ "sherpa-onnx-c-api.dll") } |
+    Select-Object -First 1
+  if (-not $lib) { return }
+  Write-Host "Taking the DLLs from $lib..."
+  New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
+  foreach ($name in $sherpaDlls) {
+    $from = Join-Path $lib $name
+    if (Test-Path $from) { Copy-Item -LiteralPath $from -Destination $buildDir -Force }
+  }
+}
+if (-not (Test-SherpaDlls)) { Copy-FromPrebuilt }
+if (-not (Test-SherpaDlls)) {
+  Write-Host "The DLLs aren't there; downloading sherpa-onnx again..."
+  Remove-Item -Recurse -Force -LiteralPath $prebuilt -ErrorAction SilentlyContinue
   $cleanArgs = @("clean", "-p", "sherpa-onnx-sys")
   if ($BuildProfile -eq "release") { $cleanArgs += "--release" }
   Push-Location $srcTauri
@@ -47,6 +66,7 @@ if (-not (Test-Path (Join-Path $buildDir "sherpa-onnx-c-api.dll"))) {
   } finally {
     Pop-Location
   }
+  if (-not (Test-SherpaDlls)) { Copy-FromPrebuilt }
 }
 
 $files = @(
