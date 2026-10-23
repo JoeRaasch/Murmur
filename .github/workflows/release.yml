@@ -42,6 +42,30 @@ jobs:
         shell: pwsh
         run: ./scripts/stage-native.ps1 -BuildProfile release
 
+      # The release description starts with this version's section of CHANGELOG.md
+      # ("## [0.2.1] (date)" up to the next "## ["). Edit the draft before publishing
+      # if a friendlier summary is wanted.
+      - name: Release notes from the changelog
+        id: notes
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          $lines = Get-Content CHANGELOG.md -Encoding utf8
+          # StartsWith, not -like: "[" is a wildcard there.
+          $start = [array]::FindIndex($lines, [Predicate[string]] { param($l) $l.StartsWith("## [$version]") })
+          $notes = if ($start -ge 0) {
+            $rest = $lines[($start + 1)..($lines.Count - 1)]
+            $end = [array]::FindIndex($rest, [Predicate[string]] { param($l) $l.StartsWith("## [") })
+            $section = if ($end -ge 0) { $rest[0..($end - 1)] } else { $rest }
+            ($section | Where-Object { $_ -notmatch '^\[[^\]]+\]: https://' }) -join "`n"
+          } else {
+            "See CHANGELOG.md."
+          }
+          $delimiter = "NOTES_$([guid]::NewGuid().ToString('N'))"
+          Add-Content -Path $env:GITHUB_OUTPUT -Encoding utf8 -Value @(
+            "version=$version", "notes<<$delimiter", $notes.Trim(), $delimiter
+          )
+
       - name: Build the installer and draft the release
         uses: tauri-apps/tauri-action@v0
         env:
@@ -58,13 +82,17 @@ jobs:
           releaseDraft: true
           prerelease: true
           releaseBody: |
+            ## What's new
+
+            ${{ steps.notes.outputs.notes }}
+
             ## Install
 
-            1. Download `Murmur_<version>_x64-setup.exe` below.
+            1. Download `Murmur_${{ steps.notes.outputs.version }}_x64-setup.exe` below.
             2. Run it. The installer isn't signed yet, so Windows shows **"Windows protected your PC"**. Click **More info**, then **Run anyway**.
             3. It installs for your Windows account only; no admin rights are needed.
             4. On first launch, setup asks where to keep the speech models and downloads the ones you pick.
 
-            What's new in this version: see [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md).
+            Every version's changes: [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md).
             System requirements, what gets downloaded and how to build from source: see the [README](https://github.com/${{ github.repository }}#readme).
             Third-party licences are in `THIRD_PARTY_NOTICES.md`, installed next to `murmur.exe`.
