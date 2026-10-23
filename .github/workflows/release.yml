@@ -1,0 +1,69 @@
+name: Release
+
+# Push a tag like v0.2.0 to build the Windows installer and attach it to a
+# draft release. Review the draft on GitHub, then publish it (CONTRIBUTING.md).
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install npm packages
+        run: npm ci
+
+      - name: Type-check the frontend
+        run: npx tsc --noEmit -p .
+
+      - name: Frontend tests
+        run: npm test
+
+      # The release build's own target folder isn't built yet, so stage from
+      # the release profile. The Visual C++ runtime DLLs come from the runner's System32.
+      - name: Stage native DLLs
+        shell: pwsh
+        run: ./scripts/stage-native.ps1 -BuildProfile release
+
+      - name: Build the installer and draft the release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The installer is unsigned for now. When code signing or the Tauri
+          # updater is added, their secrets go here, for example:
+          # TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          # TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # (plus bundle.windows.certificateThumbprint or signCommand in tauri.conf.json,
+          # and `includeUpdaterJson: true` below for the updater.)
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "Murmur ${{ github.ref_name }}"
+          releaseDraft: true
+          prerelease: true
+          releaseBody: |
+            ## Install
+
+            1. Download `Murmur_<version>_x64-setup.exe` below.
+            2. Run it. The installer isn't signed yet, so Windows shows **"Windows protected your PC"**. Click **More info**, then **Run anyway**.
+            3. It installs for your Windows account only; no admin rights are needed.
+            4. On first launch, setup asks where to keep the speech models and downloads the ones you pick.
+
+            System requirements, what gets downloaded and how to build from source: see the [README](https://github.com/${{ github.repository }}#readme).
+            Third-party licences are in `THIRD_PARTY_NOTICES.md`, installed next to `murmur.exe`.

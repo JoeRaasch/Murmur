@@ -1,0 +1,144 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  font-family: "Inter Variable", "Segoe UI Variable Text", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.stage {
+  box-sizing: border-box;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 14px;
+}
+
+/* Deliberately always dark, like a HUD, so it reads over any app. */
+.pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  color: #f5f5f7;
+  background: linear-gradient(180deg, rgba(34, 34, 40, 0.96), rgba(14, 14, 18, 0.96));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 10px 30px -8px rgba(0, 0, 0, 0.55),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.pill[data-tone="error"] {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 99, 82, 0.35),
+    0 10px 30px -8px rgba(0, 0, 0, 0.55);
+}
+
+.pill-body {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap;
+}
+
+.wave {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+}
+
+.bar {
+  width: 3px;
+  height: 22px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #ffffff, #c9c4ff);
+  transform-origin: center;
+  transition: transform 90ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.stop {
+  width: 10px;
+  height: 10px;
+  margin-left: 2px;
+  border-radius: 3px;
+  background: #ff453a;
+  box-shadow: 0 0 0 4px rgba(255, 69, 58, 0.18);
+}
+
+.thinking {
+  display: flex;
+  gap: 5px;
+  padding: 0 6px;
+}
+
+.think-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.label {
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+}
+
+.muted {
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.ok {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: #0b0b0e;
+  background: #3ccf7f;
+}
+
+.warn {
+  color: #ff9f0a;
+}
+
+.sparkle {
+  color: #b3a9ff;
+}
+
+/* The spoken instruction beside "Rewriting"; the pill window is 360 px wide. */
+.instruction {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shimmer {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.55) 0%, #ffffff 45%, rgba(255, 255, 255, 0.55) 90%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 1.3s linear infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}

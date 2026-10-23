@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-splash-finished"
+description = "Enables the splash_finished command without any pre-configured scope."
+commands.allow = ["splash_finished"]
+
+[[permission]]
+identifier = "deny-splash-finished"
+description = "Denies the splash_finished command without any pre-configured scope."
+commands.deny = ["splash_finished"]

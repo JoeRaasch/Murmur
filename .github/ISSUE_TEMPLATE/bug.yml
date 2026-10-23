@@ -1,0 +1,61 @@
+name: Report a problem
+description: Something in Murmur doesn't work, or works the wrong way.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please **don't paste transcripts, meeting text, names or API keys** here: this page is public.
+        Murmur's Help page has a **Report a problem** button that fills in the version and PC details for you.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, and what did Murmur do?
+      placeholder: "I held Ctrl + Win in Outlook and spoke, but nothing was typed."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+      description: Steps, if you know them. "It happens every time" or "once so far" also helps.
+      placeholder: |
+        1. Open Notepad
+        2. Hold Ctrl + Win and say a sentence
+        3. Let go
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of Murmur?
+      options:
+        - Dictation
+        - Command Mode
+        - Meetings
+        - Transcribing a file or link
+        - Setup or downloads
+        - Settings
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Murmur and PC details
+      description: Filled in by Murmur's Report a problem button. Otherwise, the bottom of Murmur's Help page shows the version; add your Windows version and graphics card if you know them.
+      placeholder: |
+        Murmur 0.1.0
+        Windows 11
+        NVIDIA GeForce RTX 4060, 8 GB
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: A screenshot of Murmur's window or an error message helps. Check it shows nothing private.

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forget-correction"
+description = "Enables the forget_correction command without any pre-configured scope."
+commands.allow = ["forget_correction"]
+
+[[permission]]
+identifier = "deny-forget-correction"
+description = "Denies the forget_correction command without any pre-configured scope."
+commands.deny = ["forget_correction"]

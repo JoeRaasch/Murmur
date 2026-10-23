@@ -1,0 +1,201 @@
+@import "./tokens.css";
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  letter-spacing: -0.006em;
+}
+
+/* The window is a little larger than the card so its shadow isn't clipped. */
+.stage {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 24px;
+}
+
+.card {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 30px 32px 22px;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-lg), inset 0 0 0 1px var(--stroke);
+}
+
+/* A soft wash of the accent colour behind the logo. */
+.card::before {
+  content: "";
+  position: absolute;
+  inset: -40% 40% 40% -30%;
+  background: radial-gradient(closest-side, var(--accent-soft), transparent);
+  pointer-events: none;
+}
+
+.brand {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.mark {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 13px;
+  box-sizing: border-box;
+  border-radius: 16px;
+  background: linear-gradient(160deg, #2a2a33, #0b0b0f);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 6px 16px -6px rgba(0, 0, 0, 0.45);
+}
+
+.mark-bar {
+  display: block;
+  width: 4px;
+  max-height: 30px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #8b7cff, #4f8bff);
+  transform-origin: center;
+}
+
+.name {
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+.tagline {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.status {
+  position: relative;
+  margin-top: auto;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.step {
+  position: relative;
+  min-width: 0;
+  height: 20px;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.step span {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.percent {
+  flex: none;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.track {
+  position: relative;
+  margin-top: 10px;
+  height: 6px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: var(--surface-sunken);
+  box-shadow: inset 0 0 0 1px var(--stroke);
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transform-origin: left center;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+
+/* A gentle sheen travelling along the bar while work is going on. */
+.fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.45) 50%, transparent 100%);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+  animation: sheen 1.6s ease-in-out infinite;
+}
+
+@keyframes sheen {
+  from {
+    background-position: -60% 0;
+  }
+  to {
+    background-position: 160% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fill::after {
+    animation: none;
+  }
+}
+
+.error-text {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--live);
+}
+
+.continue {
+  margin-top: 12px;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--surface-raised);
+  background: var(--text);
+}
+
+.continue:hover {
+  opacity: 0.9;
+}
+
+.footer {
+  position: relative;
+  margin-top: 16px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}

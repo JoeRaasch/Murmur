@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-line-speaker"
+description = "Enables the set_line_speaker command without any pre-configured scope."
+commands.allow = ["set_line_speaker"]
+
+[[permission]]
+identifier = "deny-set-line-speaker"
+description = "Denies the set_line_speaker command without any pre-configured scope."
+commands.deny = ["set_line_speaker"]

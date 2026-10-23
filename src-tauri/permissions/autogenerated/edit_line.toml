@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-edit-line"
+description = "Enables the edit_line command without any pre-configured scope."
+commands.allow = ["edit_line"]
+
+[[permission]]
+identifier = "deny-edit-line"
+description = "Denies the edit_line command without any pre-configured scope."
+commands.deny = ["edit_line"]

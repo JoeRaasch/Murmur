@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-choose-components-dir"
+description = "Enables the choose_components_dir command without any pre-configured scope."
+commands.allow = ["choose_components_dir"]
+
+[[permission]]
+identifier = "deny-choose-components-dir"
+description = "Denies the choose_components_dir command without any pre-configured scope."
+commands.deny = ["choose_components_dir"]

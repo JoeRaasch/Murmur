@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "splash",
+  "description": "The startup splash: reads startup progress and hands over to the main window",
+  "windows": ["splash"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "allow-get-startup",
+    "allow-splash-finished",
+    "allow-log-error"
+  ]
+}

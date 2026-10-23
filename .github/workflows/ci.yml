@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install npm packages
+        run: npm ci
+
+      - name: Type-check the frontend
+        run: npx tsc --noEmit -p .
+
+      - name: Frontend tests
+        run: npm test
+
+      # The Visual C++ runtime DLLs come from the runner's own System32.
+      - name: Stage native DLLs
+        shell: pwsh
+        run: ./scripts/stage-native.ps1
+
+      - name: Backend tests
+        working-directory: src-tauri
+        run: cargo test --lib

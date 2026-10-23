@@ -1,0 +1,22 @@
+name: Suggest a feature
+description: An idea for something Murmur could do, or do better.
+labels: ["idea"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Murmur to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help?
+      description: What are you doing when you'd use it? An example makes it much easier to build the right thing.
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Other apps that do this well, sketches, screenshots (nothing private, please).

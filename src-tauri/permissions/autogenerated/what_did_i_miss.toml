@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-what-did-i-miss"
+description = "Enables the what_did_i_miss command without any pre-configured scope."
+commands.allow = ["what_did_i_miss"]
+
+[[permission]]
+identifier = "deny-what-did-i-miss"
+description = "Denies the what_did_i_miss command without any pre-configured scope."
+commands.deny = ["what_did_i_miss"]
