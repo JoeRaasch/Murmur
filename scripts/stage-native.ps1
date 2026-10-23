@@ -31,6 +31,24 @@ $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Pa
 $buildDir = Join-Path $targetDir $BuildProfile
 $system32 = Join-Path $env:SystemRoot "System32"
 
+# A restored build cache (CI) counts sherpa-onnx-sys as built, so its build
+# script doesn't run and the DLLs it copies aren't there. Clean just that
+# package and build it again.
+if (-not (Test-Path (Join-Path $buildDir "sherpa-onnx-c-api.dll"))) {
+  Write-Host "The DLLs aren't in $buildDir yet; rebuilding sherpa-onnx-sys..."
+  $cleanArgs = @("clean", "-p", "sherpa-onnx-sys")
+  if ($BuildProfile -eq "release") { $cleanArgs += "--release" }
+  Push-Location $srcTauri
+  try {
+    & cargo @cleanArgs
+    if ($LASTEXITCODE -ne 0) { throw "cargo clean -p sherpa-onnx-sys failed (exit code $LASTEXITCODE)." }
+    & cargo @cargoArgs
+    if ($LASTEXITCODE -ne 0) { throw "cargo build -p sherpa-onnx-sys failed (exit code $LASTEXITCODE)." }
+  } finally {
+    Pop-Location
+  }
+}
+
 $files = @(
   @{ Name = "onnxruntime.dll"; From = $buildDir },
   @{ Name = "onnxruntime_providers_shared.dll"; From = $buildDir },

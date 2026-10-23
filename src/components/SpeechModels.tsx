@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "motion/react";
 import { Download, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type Component, type ComponentsStatus, type ComponentVariant, type Settings } from "../lib/api";
 import { formatBytes, isActive } from "../lib/components";
 import { NvidiaMark, WhisperMark } from "./brands";
@@ -47,8 +47,41 @@ export function SpeechModels({
 }) {
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  // Parakeet becomes the dictation engine once its download has finished.
+  const [parakeetWanted, setParakeetWanted] = useState(false);
+  // A size being switched to, and the one to go back to if its download fails or is cancelled.
+  const pending = useRef<{ to: string; from: string | null; seen: boolean } | null>(null);
   const speech = status.items.find((c) => c.id === "speech-model");
   const parakeet = status.items.find((c) => c.id === "english-speech-model");
+
+  useEffect(() => {
+    const p = pending.current;
+    if (!p || !speech) return;
+    if (isActive(speech.state)) {
+      p.seen = true;
+      return;
+    }
+    if (speech.installed && speech.variant === p.to) {
+      pending.current = null;
+      return;
+    }
+    if (!p.seen && speech.state !== "error") return;
+    pending.current = null;
+    const name = SHORT[p.to] ?? p.to;
+    setError(speech.state === "error" ? `${name} didn't download: ${speech.error ?? "unknown error"}` : `${name} wasn't downloaded.`);
+    if (p.from) api.setComponentVariant("speech-model", p.from).then(onStatus).catch(() => {});
+  }, [speech?.state, speech?.installed, speech?.variant]);
+
+  useEffect(() => {
+    if (!parakeetWanted || !parakeet) return;
+    if (parakeet.installed && !isActive(parakeet.state)) {
+      setParakeetWanted(false);
+      onEngine("parakeet");
+    } else if (parakeet.state === "error") {
+      setParakeetWanted(false);
+    }
+  }, [parakeetWanted, parakeet?.installed, parakeet?.state]);
+
   if (!speech) return null;
 
   const english = settings.language === "en" || settings.language === "auto";
@@ -66,13 +99,25 @@ export function SpeechModels({
       (async () => {
         if (settings.dictationEngine !== "whisper") onEngine("whisper");
         if (v.inUse) return;
-        onStatus(await api.setComponentVariant("speech-model", v.id));
-        await api.downloadComponents(["speech-model"]);
+        const from = speech.variants.find((x) => x.inUse)?.id ?? null;
+        pending.current = { to: v.id, from, seen: false };
+        try {
+          onStatus(await api.setComponentVariant("speech-model", v.id));
+          await api.downloadComponents(["speech-model"]);
+        } catch (e) {
+          pending.current = null;
+          if (from) onStatus(await api.setComponentVariant("speech-model", from));
+          throw e;
+        }
       })(),
     );
   const chooseParakeet = () => {
-    onEngine("parakeet");
-    if (parakeet && !parakeet.installed) run(api.downloadComponents(["english-speech-model"]));
+    if (!parakeet || parakeet.installed) return onEngine("parakeet");
+    setParakeetWanted(true);
+    run(api.downloadComponents(["english-speech-model"]).catch((e) => {
+      setParakeetWanted(false);
+      throw e;
+    }));
   };
   const remove = (v: ComponentVariant) => {
     setConfirming(null);
@@ -101,7 +146,7 @@ export function SpeechModels({
             active={active}
             badge={v.inUse && parakeetOn ? "Meetings" : v.recommended ? "Best fit" : null}
             progress={loading ? speech : null}
-            failed={speech.state === "error" && speech.variant === v.id ? speech.error : null}
+            failed={null}
             busy={busy}
             onChoose={() => chooseWhisper(v)}
             removable={v.removable}

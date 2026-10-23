@@ -161,7 +161,7 @@ export function ChangeModelFile({
     <div className="change-file">
       <button
         className="btn"
-        disabled={disabled || !!checking}
+        disabled={disabled || !!checking || isActive(c.state)}
         title={disabled ? "Wait for the current download to finish" : "Use another model file on this PC"}
         onClick={pick}
       >

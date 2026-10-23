@@ -103,9 +103,10 @@ export function EngineChip({ status }: { status: EngineStatus }) {
 }
 
 /** A local llama.cpp model's state, in the same chip as the speech engine's. */
-export function ModelChip({ status }: { status: LocalModelStatus }) {
-  const label =
-    status.state === "ready"
+export function ModelChip({ status, installed = true }: { status: LocalModelStatus; installed?: boolean }) {
+  const label = !installed
+    ? "Not downloaded"
+    : status.state === "ready"
       ? "Loaded"
       : status.state === "starting"
         ? "Loading"

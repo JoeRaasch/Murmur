@@ -225,7 +225,7 @@ function ComponentsCard({
           <span className="component-size tabular">{formatBytes(c.sizeBytes)}</span>
           <ComponentChip component={c} />
           <span className="component-action">
-            {isModelComponentId(c.id) && c.installed && !isActive(c.state) && (
+            {isModelComponentId(c.id) && c.installed && (
               <ChangeModelFile component={c} onUsed={onUsed} disabled={status.downloading} />
             )}
             {downloadable(c) && (
@@ -699,7 +699,10 @@ export function Settings({
           <Segmented<ModelEngine> value={settings.translationEngine} onChange={(v) => set("translationEngine", v)} options={ENGINES} />
         </Row>
         <RevealRow id="meetings.translator-model" show={localTranslation} hint={null}>
-          <ModelChip status={localModels.translator} />
+          <ModelChip
+            status={localModels.translator}
+            installed={components?.items.find((c) => c.id === "translator-model")?.installed ?? true}
+          />
         </RevealRow>
         <Row
           id="meetings.notes"

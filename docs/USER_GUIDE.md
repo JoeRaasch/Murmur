@@ -179,7 +179,7 @@ Turn it off in *Settings → Learn from corrections*.
 
 Polish cleans up each dictation before it's typed. Choose how much it may change in *Settings → Dictation → Polish*:
 
-- **Light** (the default): adds punctuation and capital letters and removes "um" and "uh". Every other word stays exactly as you said it, in the same order.
+- **Light** (the default for new users): adds punctuation and capital letters and removes "um" and "uh". Every other word stays exactly as you said it, in the same order.
 - **Full**: also removes other filler ("you know"), keeps only your self-corrections ("Tuesday, no, Wednesday" becomes "Wednesday"), turns spoken lists into lists and matches the tone of the app you're in.
 
 Turn it on in *Settings → Dictation → Polish*, then choose where it runs:

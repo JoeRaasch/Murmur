@@ -201,6 +201,11 @@ impl Whisper {
         }
     }
 
+    /// Counts as a use, for the idle unload.
+    pub fn touch(&self) {
+        *self.last_used.lock() = Instant::now();
+    }
+
     /// How long since it last started or transcribed.
     pub fn idle_for(&self) -> Duration {
         self.last_used.lock().elapsed()

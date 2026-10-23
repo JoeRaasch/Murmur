@@ -17,7 +17,10 @@ models.
 
 Nothing yet.
 
-## [0.2.0] (2026-10-23)
+## [0.2.1] (2026-10-23)
+
+0.2.0 was built but never published; everything it had is here, with fixes from a code and
+security review.
 
 ### Speech models
 - Settings → Speech engine now has a speech model picker instead of the Whisper/Parakeet switch and
@@ -41,7 +44,8 @@ Nothing yet.
   notes, polish and Command Mode.
 
 ### Polish
-- New **Light** style (the default): punctuation, capitals and um/uh only, every other word stays.
+- New **Light** style: punctuation, capitals and um/uh only, every other word stays. It's the default
+  for new users; if you already had Polish on, you stay on **Full**.
   **Full** keeps the old behaviour: also self-corrections, lists and tone.
 - A safety check on cloud and local polish: if the result adds or drops too many words, Murmur types
   what you said instead.
@@ -56,7 +60,19 @@ Nothing yet.
 - A note on Gemini: with a free key, Google may use what you send to improve its products and people
   may review it. A paid (billing) key doesn't.
 
+### Fixes from the review
+- A speech model beside the one in use is only reused from a local drive, never through a link, and
+  not if it changes while it's being checked. Removing a size checks it is Murmur's own file first.
+- If the speech engine can't load again after being unloaded, the next dictation tries again.
+- Light polish no longer rejects numbers ("twenty twenty six" → 2026), spelled-out letters, curly
+  apostrophes, or Dutch and Portuguese words that look like "um" and "er".
+- A cancelled or failed size download switches back to the size you had; Parakeet becomes the
+  dictation engine only once it's downloaded.
+- Test speed suggests a lighter model that is actually faster; "Change file…" keeps its messages;
+  the translation model says "Not downloaded" when it isn't there.
+
 ### For developers
+- `scripts/stage-native.ps1` works with a restored build cache (it failed in CI since 0.1.1).
 - New test `audio::tests::mic_start_timing` (ignored by default) measures how fast the microphone starts.
 
 ## [0.1.1] (2026-10-22)
@@ -97,6 +113,6 @@ The first public release.
 - **Report a problem** and **Suggest a feature** at the bottom of Help.
 - **Settings → Start fresh** erases everything and restarts into setup.
 
-[Unreleased]: https://github.com/JoeRaasch/Murmur/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/JoeRaasch/Murmur/compare/v0.1.1...v0.2.0
+[Unreleased]: https://github.com/JoeRaasch/Murmur/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/JoeRaasch/Murmur/compare/v0.1.1...v0.2.1
 [0.1.1]: https://github.com/JoeRaasch/Murmur/releases/tag/v0.1.1

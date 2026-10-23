@@ -24,9 +24,12 @@ function suggestion(settings: Settings, status: ComponentsStatus) {
   }
   const model = status.items.find((c) => c.id === "speech-model");
   if (!model || model.variants.length === 0) return null;
-  // Variants are listed largest first: suggest the next one down.
-  const at = model.variants.findIndex((v) => v.id === model.variant);
-  const next = model.variants[at + 1];
+  // The next lighter one by memory. Medium is skipped: turbo is as big and faster.
+  const current = model.variants.find((v) => v.id === model.variant);
+  if (!current) return null;
+  const next = model.variants
+    .filter((v) => v.id !== "medium" && v.vramMb > 0 && v.vramMb < current.vramMb)
+    .sort((a, b) => b.vramMb - a.vramMb)[0];
   return next ? { kind: "smaller" as const, variant: next } : null;
 }
 

@@ -186,7 +186,8 @@ impl Default for Settings {
             polish_enabled: false,
             // Filled in by `upgrade`: local, unless older settings had cloud polish on.
             polish_engine: String::new(),
-            polish_style: "light".into(),
+            // Filled in by `upgrade`: full for whoever already had polish on, else light.
+            polish_style: String::new(),
             anthropic_api_key: String::new(),
             cloud_provider: "claude".into(),
             polish_model: "claude-opus-5-5".into(),
@@ -375,6 +376,9 @@ impl Settings {
         // GPT-5.5 was the default before OpenAI's GPT-6 models; whoever kept it moves on.
         if self.openai_model == "gpt-5.5" {
             self.openai_model = "gpt-6.1-sol".into();
+        }
+        if self.polish_style.is_empty() {
+            self.polish_style = if self.polish_enabled { "full" } else { "light" }.into();
         }
         if self.polish_style != "full" {
             self.polish_style = "light".into();

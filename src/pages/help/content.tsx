@@ -567,7 +567,7 @@ export function helpSections({ talk, pasteLast, cloud, command }: HelpContext): 
             ),
             list(
               <>
-                <b>Light</b> (the default): adds punctuation and capital letters and removes "um" and "uh". Every other
+                <b>Light</b> (the default for new users): adds punctuation and capital letters and removes "um" and "uh". Every other
                 word stays exactly as you said it, in the same order.
               </>,
               <>

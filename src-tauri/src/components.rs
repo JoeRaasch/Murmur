@@ -17,7 +17,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use parking_lot::Mutex;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
 
 use crate::settings::{ModelCheck, Settings};
@@ -245,6 +245,10 @@ fn sibling_copy(s: &Settings, id: &str, name: &str, size: u64) -> Option<PathBuf
         return None;
     }
     let path = Path::new(current_model(s, id)).parent()?.join(name);
+    // The same limits as a file the user picks (`check_and_use`).
+    if win::is_remote(&path) || is_reparse(&path) || path.parent().is_some_and(is_reparse) {
+        return None;
+    }
     fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == size).then_some(path)
 }
 
@@ -1789,8 +1793,9 @@ impl Components {
     }
 
     /// Moves a downloaded size of a model that isn't in use to the Recycle
-    /// Bin, to get its space back. Only Murmur's pinned files, found by name
-    /// and size; never the one in use or a file the user chose.
+    /// Bin, to get its space back. Only Murmur's pinned files (checked by
+    /// hash), in its models folder or beside the model in use; never the one
+    /// in use or a file the user chose.
     pub fn remove_variant(&self, id: &str, choice: &str) -> Result<()> {
         let list = match id {
             "speech-model" => SPEECH_VARIANTS,
@@ -1813,7 +1818,11 @@ impl Components {
         if !win::on_fixed_drive(&path) || is_reparse(&path) {
             bail!("{} isn't on a drive with a Recycle Bin, so Murmur won't remove it", path.display());
         }
-        win::to_recycle_bin(&path).map_err(|e| anyhow!("Couldn't move {} to the Recycle Bin: {e}", v.name))?;
+        if sha256_file(&path)? != v.sha256 {
+            bail!("{} isn't the file Murmur downloads, so Murmur leaves it alone", path.display());
+        }
+        let owner = self.app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map(|h| h.0 as *mut std::ffi::c_void);
+        win::to_recycle_bin(&path, owner).map_err(|e| anyhow!("Couldn't move {} to the Recycle Bin: {e}", v.name))?;
         CHECKS.lock().retain(|c| !same_path(&c.path, &text));
         self.update_settings(|s| s.model_checks.retain(|c| !same_path(&c.path, &text)))?;
         self.emit();
@@ -1985,9 +1994,13 @@ impl Components {
             // user's own: checked once and recorded, so a change is caught.
             let beside = sibling_copy(&self.settings.lock(), spec.id, file_name(art), art.size).filter(|p| *p != target);
             if let Some(beside) = beside {
+                // Recorded from before hashing; a file that changes meanwhile isn't used.
+                let meta = fs::symlink_metadata(&beside)?;
                 meter.set("verifying");
-                if self.hash_file(&beside, Some(&mut meter))? == art.sha256 {
-                    let meta = fs::metadata(&beside)?;
+                let hash = self.hash_file(&beside, Some(&mut meter))?;
+                let after = fs::symlink_metadata(&beside)?;
+                let unchanged = after.len() == meta.len() && modified_ns(&after) == modified_ns(&meta);
+                if unchanged && hash == art.sha256 {
                     self.record_check(ModelCheck {
                         path: beside.to_string_lossy().to_string(),
                         size: meta.len(),
@@ -2393,7 +2406,7 @@ mod win {
 
     /// Moves a file to the Recycle Bin. If Windows would delete it for good
     /// instead (too big for the bin, or the bin is off), it asks first.
-    pub fn to_recycle_bin(path: &Path) -> io::Result<()> {
+    pub fn to_recycle_bin(path: &Path, owner: Option<*mut std::ffi::c_void>) -> io::Result<()> {
         use windows::Win32::UI::Shell::{
             SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE,
             SHFILEOPSTRUCTW,
@@ -2402,6 +2415,7 @@ mod win {
         let mut from = wide(path);
         from.push(0);
         let mut op = SHFILEOPSTRUCTW {
+            hwnd: windows::Win32::Foundation::HWND(owner.unwrap_or(null_mut())),
             wFunc: FO_DELETE,
             pFrom: windows::core::PCWSTR(from.as_ptr()),
             fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING).0 as u16,

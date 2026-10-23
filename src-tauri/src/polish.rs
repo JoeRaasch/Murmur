@@ -171,7 +171,8 @@ pub fn polish_locally(core: &Core, settings: &Settings, raw: &str, app: &str, op
 const FILLERS: &[&str] = &["um", "umm", "uh", "uhh", "er", "erm", "hmm", "mm", "ah"];
 
 fn words(text: &str) -> Vec<String> {
-    text.split(|c: char| !c.is_alphanumeric() && c != '\'')
+    text.replace('\u{2019}', "'")
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
         .map(|w| w.trim_matches('\'').to_lowercase())
         .filter(|w| !w.is_empty())
         .collect()
@@ -192,15 +193,19 @@ fn changed_too_much(raw: &str, polished: &str, light: bool) -> Option<&'static s
             Some(i) => {
                 unmatched.swap_remove(i);
             }
+            // A kept "er" or "um" may be a real word (Dutch, Portuguese).
+            None if FILLERS.contains(&w.as_str()) => {}
             None => added += 1,
         }
     }
+    // "twenty twenty six" → "2026", "A P I" → "API": a few words become one.
+    let numbers = out.iter().filter(|w| w.chars().any(|c| c.is_ascii_digit())).count();
     let allowed = |of: usize, share: f32, floor: usize| floor.max((of as f32 * share).ceil() as usize);
     if added > if light { allowed(out.len(), 0.15, 2) } else { allowed(out.len(), 0.4, 4) } {
         return Some("cleanup reworded the dictation too much");
     }
     // A fixed spelling swaps words; only words gone without a replacement count.
-    if light && unmatched.len().saturating_sub(added) > allowed(said.len(), 0.1, 1) {
+    if light && unmatched.len().saturating_sub(added) > allowed(said.len(), 0.1, 2) + 2 * numbers {
         return Some("cleanup left out words that were said");
     }
     None
@@ -226,6 +231,15 @@ mod tests {
         let corrected = "So I think we could meet on Wednesday at three.";
         assert!(changed_too_much(raw, corrected, true).is_some());
         assert_eq!(changed_too_much(raw, corrected, false), None);
+    }
+
+    #[test]
+    fn numbers_letters_and_other_languages() {
+        assert_eq!(changed_too_much("the deadline is twenty twenty six", "The deadline is 2026.", true), None);
+        assert_eq!(changed_too_much("we raised prices twenty five percent", "We raised prices 25%.", true), None);
+        assert_eq!(changed_too_much("call the A P I first", "Call the API first.", true), None);
+        assert_eq!(changed_too_much("er is een um probleem met er de server", "Er is een um probleem met er de server.", true), None);
+        assert_eq!(changed_too_much("don't stop", "Don\u{2019}t stop.", true), None);
     }
 
     #[test]

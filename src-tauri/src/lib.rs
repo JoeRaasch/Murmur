@@ -98,12 +98,16 @@ struct StartError {
 static ASLEEP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Held while the engine is put to sleep or woken, so the two can't cross.
 static WAKING: Mutex<()> = Mutex::new(());
+/// What the engine ran with when it was unloaded: (engine, model, on the GPU).
+static SLEPT_WITH: Mutex<Option<(String, String, bool)>> = Mutex::new(None);
 
 /// Loads the speech engine again if it was unloaded while idle, and waits
 /// until it's ready. Does nothing when it's running, or stopped for another reason.
 fn wake_whisper(core: &Core) -> anyhow::Result<()> {
     let _one = WAKING.lock();
     if core.whisper.is_running() || !ASLEEP.load(std::sync::atomic::Ordering::SeqCst) {
+        // About to be used: the idle watcher mustn't stop it in between.
+        core.whisper.touch();
         return Ok(());
     }
     set_engine(&core.app, core, "starting", Some("Loading the speech model again".into()));
@@ -135,6 +139,7 @@ fn watch_speech_idle(core: Arc<Core>) {
             if erase_busy(&core).is_some() || !core.whisper.is_running() {
                 continue;
             }
+            *SLEPT_WITH.lock() = core.whisper.running_with();
             ASLEEP.store(true, std::sync::atomic::Ordering::SeqCst);
             core.whisper.stop();
             set_engine(
@@ -154,7 +159,15 @@ fn watch_speech_idle(core: Arc<Core>) {
 /// won't start (old driver, not enough graphics memory), the processor build
 /// takes over when it's installed; otherwise the error says how to get it.
 fn start_whisper(core: &Core, s: &Settings, progress: &dyn Fn(f32, &'static str)) -> Result<Started, StartError> {
-    ASLEEP.store(false, std::sync::atomic::Ordering::SeqCst);
+    let started = start_whisper_once(core, s, progress);
+    // A failed start leaves it asleep, so the next dictation tries again.
+    if started.is_ok() {
+        ASLEEP.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+    started
+}
+
+fn start_whisper_once(core: &Core, s: &Settings, progress: &dyn Fn(f32, &'static str)) -> Result<Started, StartError> {
     let gpu = components::is_gpu_engine(&s.whisper_server);
     let first = core.whisper.start_on(&s.whisper_server, &s.model_path, gpu, progress);
     let Err(e) = first else { return Ok(Started { note: None }) };
@@ -1269,8 +1282,10 @@ async fn run_speed_test(core: State<'_, Arc<Core>>) -> Result<settings::SpeedTes
     let core = core.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let s = core.settings.lock().clone();
-        if !s.dictation_uses_parakeet() {
+        if !s.dictation_uses_parakeet() || !parakeet::available(std::path::Path::new(&s.parakeet_dir)) {
             wake_whisper(&core).map_err(|e| e.to_string())?;
+        }
+        if !s.dictation_uses_parakeet() {
             let started = Instant::now();
             while !core.whisper.is_running() {
                 if core.engine.lock().state == "error" {
@@ -1531,9 +1546,12 @@ pub fn run() {
                     // engine already uses what the settings say.
                     if let Some(core) = handle.try_state::<Arc<Core>>() {
                         let s = core.settings.lock().clone();
-                        let current = core.whisper.running_with().is_some_and(|(exe, model, _)| {
+                        let same = |(exe, model, _): (String, String, bool)| {
                             model == s.model_path && (exe == s.whisper_server || exe == s.whisper_server_cpu)
-                        });
+                        };
+                        // Unloaded while idle with these same files: it loads when next needed.
+                        let asleep = ASLEEP.load(std::sync::atomic::Ordering::SeqCst) && SLEPT_WITH.lock().clone().is_some_and(same);
+                        let current = asleep || core.whisper.running_with().is_some_and(same);
                         if !current {
                             start_engine(handle.clone(), core.inner().clone());
                         }
