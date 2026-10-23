@@ -1,6 +1,30 @@
+<p align="center">
+  <img src="docs/images/banner.png" alt="Murmur: hold a key, talk, and it types for you. Voice dictation and meeting notes for Windows; speech recognition runs on your own PC." width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/JoeRaasch/Murmur/releases"><img alt="Version" src="https://img.shields.io/github/v/release/JoeRaasch/Murmur?include_prereleases&label=version&color=5145ff"></a>
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-4f8bff">
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/github/license/JoeRaasch/Murmur?color=8b7cff"></a>
+  <a href="https://github.com/JoeRaasch/Murmur/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/JoeRaasch/Murmur/total?color=3a3a44"></a>
+</p>
+
+<p align="center">
+  <b><a href="https://github.com/JoeRaasch/Murmur/releases">Download for Windows</a></b>
+  &nbsp;·&nbsp; <a href="docs/USER_GUIDE.md">User guide</a>
+  &nbsp;·&nbsp; <a href="CHANGELOG.md">What's new</a>
+  &nbsp;·&nbsp; <a href="../../issues">Report a problem</a>
+</p>
+
 # Murmur
 
 Murmur is a voice dictation app for Windows. Hold a shortcut, talk, and the text is typed into whatever app has focus. Speech recognition runs on your own PC with whisper.cpp (on your NVIDIA GPU if you have one). It can also transcribe meetings, translate them into English as they happen and write meeting notes. Nothing leaves your PC unless you choose a cloud model (Claude, ChatGPT or Gemini, with your own API key) for a feature.
+
+<p align="center">
+  <img src="docs/images/screenshot-setup.png" alt="Setup: Murmur checks this PC (an NVIDIA RTX 4060 with 8 GB) and recommends what to download" width="49%">
+  <img src="docs/images/screenshot-settings.png" alt="Settings: the speech engine, the model in use and a dictation speed of 0.2 seconds" width="49%">
+</p>
+<p align="center"><sub>Setup looks at your PC and picks models that run well on it (left). Settings shows how fast dictation is (right).</sub></p>
 
 ## Download and install
 

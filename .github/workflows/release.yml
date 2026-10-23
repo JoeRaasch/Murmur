@@ -65,5 +65,6 @@ jobs:
             3. It installs for your Windows account only; no admin rights are needed.
             4. On first launch, setup asks where to keep the speech models and downloads the ones you pick.
 
+            What's new in this version: see [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md).
             System requirements, what gets downloaded and how to build from source: see the [README](https://github.com/${{ github.repository }}#readme).
             Third-party licences are in `THIRD_PARTY_NOTICES.md`, installed next to `murmur.exe`.

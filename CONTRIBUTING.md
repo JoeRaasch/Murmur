@@ -46,7 +46,8 @@ page). Report security problems privately, as described in [SECURITY.md](SECURIT
 
 1. Bump the version in all three places: `package.json`, `src-tauri/Cargo.toml` and
    `src-tauri/tauri.conf.json` (then `npm install --package-lock-only` and `cargo check` so the lock
-   files follow). Commit.
+   files follow). Move the `[Unreleased]` notes in `CHANGELOG.md` under the new version and
+   date. Commit.
 2. Tag the commit and push the tag:
 
    ```sh
@@ -56,4 +57,5 @@ page). Report security problems privately, as described in [SECURITY.md](SECURIT
 
 3. The **Release** workflow builds the installer and attaches it to a draft pre-release named
    "Murmur v0.2.0".
-4. Edit the draft on GitHub: add what changed, untick **pre-release** when it's ready, and publish.
+4. Edit the draft on GitHub: paste that version's `CHANGELOG.md` section into the notes, untick
+   **pre-release** when it's ready, and publish.
