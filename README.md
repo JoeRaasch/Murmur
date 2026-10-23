@@ -43,10 +43,10 @@ Murmur is a voice dictation app for Windows. Hold a shortcut, talk, and the text
 |---|---|---|
 | Speech engine (whisper.cpp; CUDA build on NVIDIA, CPU build otherwise) | 685 MB / 9 MB | Required |
 | Backup speech engine (whisper.cpp CPU build), NVIDIA PCs only | 9 MB | Dictating when the graphics card's engine won't start |
-| Speech model: Whisper large-v3 turbo, turbo compact (q5_0), small or base | 1.6 GB / 574 MB / 488 MB / 148 MB | Required (one of them) |
+| Speech model: Whisper large-v3 turbo (default), turbo compact (q5_0), tiny, base, small, medium or large-v3 | 1.6 GB / 574 MB / 78 MB / 148 MB / 488 MB / 1.5 GB / 3.1 GB | Required (one of them). Settings → Speech engine lists every size with its download size and graphics memory, and moves a size you no longer use to the Recycle Bin. |
 | English speech model (NVIDIA Parakeet TDT 0.6B) | 482 MB | Fast English dictation and meetings on the processor |
 | Meeting models (speech detection, speaker separation) | 36 MB | Meetings |
-| Translator engine (llama.cpp; CUDA on NVIDIA, Vulkan otherwise) | 272 MB / 37 MB | Local translation and notes |
+| Language model engine (llama.cpp; CUDA on NVIDIA, Vulkan otherwise) | 272 MB / 37 MB | Local translation and notes |
 | Translation model (TranslateGemma 4B) | 2.5 GB | Local translation |
 | Notes model (Qwen 3.8 27B), off by default | 17.6 GB | Local meeting notes |
 | Command model: Qwen 3.5 9B or 4B, off by default | 5.7 GB / 2.7 GB | Command Mode and polish on this PC |
@@ -55,7 +55,7 @@ Murmur is a voice dictation app for Windows. Hold a shortcut, talk, and the text
 
 Already have one of these models? Murmur finds Qwen 3.8 27B, Qwen 3.5 9B/4B and TranslateGemma 4B in LM Studio, Ollama, Hugging Face, GPT4All and Jan folders on the PC and offers to use the file where it is ("Use it" in setup or Settings → Components), or you can choose any GGUF file with "Use a file you already have…". Nothing is downloaded for it.
 
-Setup looks at the PC (graphics card and its memory, RAM, processor cores) and pre-selects what suits it; anything can still be changed. Rough dictation times for a 7-second sentence (setup and Settings → Speech engine → Test speed measure the real figure on each PC):
+Setup looks at the PC (graphics card and its memory, RAM, processor cores) and pre-selects what suits it; anything can still be changed. Rough dictation times for a 7-second sentence (setup and Settings → Speech engine → Test speed measure the real figure on each PC). Settings → Speech engine can also unload the speech engine after 5 to 60 idle minutes ("Free graphics memory"); it loads again when you next dictate:
 
 | This PC | What setup picks | Dictation |
 |---|---|---|

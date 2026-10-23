@@ -194,12 +194,12 @@ export function helpSections({ talk, pasteLast, cloud, command }: HelpContext): 
                 [<b>Backup speech engine</b>, "The processor build of whisper.cpp (9 MB), on NVIDIA PCs. Takes over if the graphics card's engine won't start."],
                 [
                   <b>Speech model</b>,
-                  "Required. Whisper large-v3 turbo (1.6 GB, best), turbo compact (574 MB, for smaller graphics cards), small (488 MB) or base (148 MB, for slow PCs). Change it in Settings → Speech engine.",
+                  "Required. Whisper large-v3 turbo (1.6 GB, the default), turbo compact (574 MB, for smaller graphics cards), small (488 MB), base (148 MB) or tiny (78 MB) for slow PCs, or the older medium (1.5 GB) and large-v3 (3.1 GB). Pick and manage them in Settings → Speech engine.",
                 ],
                 [<b>English speech model</b>, "NVIDIA Parakeet, 482 MB. Fast English dictation and meetings on the processor."],
                 [<b>Meeting models</b>, "Speech detection and speaker separation for meetings. About 36 MB."],
                 [<b>Command model</b>, "Qwen 3.5 9B (5.7 GB) or the smaller 4B (2.7 GB), for Command Mode and polish on this PC."],
-                [<b>Translator engine</b>, "llama.cpp, which runs the local translation and notes models."],
+                [<b>Language model engine</b>, "llama.cpp, which runs the local translation, meeting notes, polish and Command Mode models."],
                 [<b>Translation model</b>, "TranslateGemma 4B, about 2.5 GB. Translates into English on this PC."],
                 [
                   <b>Notes model</b>,
@@ -223,6 +223,44 @@ export function helpSections({ talk, pasteLast, cloud, command }: HelpContext): 
                 then uses it where it is, with nothing to download. Murmur only looks at those apps' model folders on
                 this PC, and only at the start of each file. A different model works too, but Murmur is tuned for these,
                 so notes, translation or Command Mode may be weaker.
+              </>,
+            ),
+          ],
+        },
+        {
+          id: "speech-models",
+          title: "Choosing a speech model",
+          blocks: [
+            p(
+              <>
+                <Where>Settings → Speech engine</Where> lists every speech model you can use: Whisper in seven sizes (tiny,
+                base, small, turbo compact, medium, large-v3 turbo and large-v3) and NVIDIA Parakeet, which only knows
+                English and runs on the processor. Large-v3 turbo is the default.
+              </>,
+            ),
+            p(
+              <>
+                Each row shows the download size and how much graphics memory the model uses while it's loaded (measured on
+                an RTX 4090; other cards differ a little). A dot marks a model that's on this PC, and the one in use. Click{" "}
+                <b>Download</b> to get a size, or <b>Use</b> to switch to one you already have. A size that's already on
+                this PC, in Murmur's models folder or next to the model in use, is checked and used instead of being
+                downloaded again.
+              </>,
+            ),
+            p(
+              <>
+                To get disk space back, click the trash button on a size you no longer use. It goes to the Windows Recycle
+                Bin, so you can still restore it. Murmur never removes the model in use or a file you chose yourself, and
+                only does it on a drive of this PC. If Windows would delete the file for good instead (it's too big for
+                the Recycle Bin, or the bin is off), it asks you first.
+              </>,
+            ),
+            p(
+              <>
+                <b>Free graphics memory</b> unloads the speech engine after 5, 15, 30 or 60 minutes without use, so other
+                programs can have the graphics card. It never unloads during a dictation, meeting, file transcription or
+                download. The next time you dictate, use Command Mode, start a meeting or transcribe a file, Murmur loads it
+                again, which takes a moment. It's off by default.
               </>,
             ),
           ],
@@ -523,9 +561,18 @@ export function helpSections({ talk, pasteLast, cloud, command }: HelpContext): 
           blocks: [
             p(
               <>
-                Polish cleans up each dictation before it's typed: it removes filler words ("um", "you know"), keeps only
-                your self-corrections ("Tuesday, no, Wednesday" becomes "Wednesday"), fixes punctuation and matches the
-                tone of the app you're in.
+                Polish cleans up each dictation before it's typed. Choose how much it may change in{" "}
+                <Where>Settings → Dictation → Polish</Where>:
+              </>,
+            ),
+            list(
+              <>
+                <b>Light</b> (the default): adds punctuation and capital letters and removes "um" and "uh". Every other
+                word stays exactly as you said it, in the same order.
+              </>,
+              <>
+                <b>Full</b>: also removes other filler ("you know"), keeps only your self-corrections ("Tuesday, no,
+                Wednesday" becomes "Wednesday"), turns spoken lists into lists and matches the tone of the app you're in.
               </>,
             ),
             p(
@@ -544,7 +591,9 @@ export function helpSections({ talk, pasteLast, cloud, command }: HelpContext): 
                 <b>{cloud}</b>: needs your own API key and adds about a second. See Privacy for exactly what is sent.
               </>,
             ),
-            p("If polish fails or doesn't answer, Murmur types what you said without it."),
+            p(
+              "If polish fails or doesn't answer, Murmur types what you said without it. It does the same when polish adds or drops too many words, so a model that gets carried away can't change what you meant.",
+            ),
             p(
               <>
                 Polished dictations are marked in your history; click <b>Polished · show original</b> to see what you
@@ -1117,7 +1166,7 @@ export function helpSections({ talk, pasteLast, cloud, command }: HelpContext): 
             ),
             p(
               <>
-                Dictation can use Parakeet too: <Where>Settings → Speech engine → Dictation engine</Where>. On a PC without a
+                Dictation can use Parakeet too: pick it in the speech model list in <Where>Settings → Speech engine</Where>. On a PC without a
                 fast NVIDIA graphics card it's several times quicker than Whisper. It's used when your dictation language is
                 English or Detect automatically; for other languages Whisper still does the work.
               </>,
@@ -1170,7 +1219,7 @@ export function helpSections({ talk, pasteLast, cloud, command }: HelpContext): 
               [<b>Cloud AI</b>, "Which provider (Claude, ChatGPT or Gemini), your API key and the model."],
               [<b>Behavior</b>, "Sounds, the space after each dictation, restoring the clipboard."],
               [<b>Components</b>, "What's installed, downloads, the components folder, and setup again."],
-              [<b>Speech engine</b>, "This PC, whether the speech engine is running (with a restart button), Whisper or Parakeet for dictation, the speech model size, and Test speed."],
+              [<b>Speech engine</b>, "This PC, whether the speech engine is running (with a restart button), the speech model list (Whisper in seven sizes, or Parakeet), Free graphics memory, and Test speed."],
               [<b>Advanced paths</b>, "Where each engine and model file is. Filled in for you when a component installs."],
               [<b>Start fresh</b>, "Erase everything Murmur keeps and start over from setup (see Troubleshooting → Starting over)."],
             ]),
@@ -1390,7 +1439,7 @@ export function privacySections({ cloud }: HelpContext): Section[] {
               [
                 [
                   <Path>github.com</Path>,
-                  "Speech engine (whisper.cpp), translator engine (llama.cpp), meeting models (sherpa-onnx), video & audio decoder (FFmpeg), link reader (yt-dlp)",
+                  "Speech engine (whisper.cpp), language model engine (llama.cpp), meeting models (sherpa-onnx), video & audio decoder (FFmpeg), link reader (yt-dlp)",
                 ],
                 [<Path>huggingface.co</Path>, "Speech model, translation model, notes model"],
               ],
@@ -1460,7 +1509,7 @@ export function privacySections({ cloud }: HelpContext): Section[] {
               ["Feature", "When, and what's sent"],
             ),
             p(
-              "Your audio is never sent anywhere: only text. What the provider does with it is covered by their own data policy. Murmur never follows a redirect with your key, so it only ever goes to the provider's own address.",
+              "Your audio is never sent anywhere: only text. What the provider does with it is covered by their own data policy. With a free Gemini key, Google may use what you send to improve its products and people may review it; a paid (billing) key doesn't. Murmur never follows a redirect with your key, so it only ever goes to the provider's own address.",
             ),
           ],
         },

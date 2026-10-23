@@ -193,7 +193,7 @@ function Checkbox({ checked, locked }: { checked: boolean; locked?: boolean }) {
 function VariantPicker({ component: c, onChoose }: { component: Component; onChoose: (variant: string) => void }) {
   return (
     <div className="variant-picker" role="radiogroup" aria-label={`${c.name} size`}>
-      {c.variants.map((v) => (
+      {[...c.variants].sort((a, b) => a.sizeBytes - b.sizeBytes).map((v) => (
         <button
           key={v.id}
           className="variant-chip"
@@ -265,6 +265,11 @@ function PickRow({ component: c, checked, onToggle }: { component: Component; ch
           {c.required && !c.installed && <span className="tag">Required</span>}
           {c.recommended && !c.required && !c.installed && <span className="tag tag-fit">Recommended for this PC</span>}
         </span>
+        {c.usedFor && (
+          <span className="used-for" style={{ display: "block" }}>
+            {c.usedFor}
+          </span>
+        )}
         <span className="row-hint" style={{ display: "block" }}>
           {c.purpose}
           {c.advice && !c.installed && <span className="pick-advice">{c.advice}</span>}

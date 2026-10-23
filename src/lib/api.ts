@@ -47,6 +47,8 @@ export interface Settings {
   polishEnabled: boolean;
   /** Where polish runs: the command model on this PC, or the cloud model. */
   polishEngine: ModelEngine;
+  /** "light": punctuation, capitals and filler words only; "full": also self-corrections, lists and tone. */
+  polishStyle: "light" | "full";
   cloudProvider: CloudProvider;
   /** The Claude model. */
   polishModel: string;
@@ -90,6 +92,8 @@ export interface Settings {
   commandModel: string;
   /** Unload the command model after this many idle minutes; 0 keeps it loaded. */
   commandIdleMinutes: number;
+  /** Unload the speech engine after this many idle minutes to free graphics memory; `0` keeps it loaded. */
+  speechIdleMinutes: number;
   /** ffmpeg.exe, for transcribing audio and video files. Filled in when the decoder installs. */
   ffmpegPath: string;
   /** Engine for meetings in English. Other languages always use whisper. */
@@ -171,7 +175,8 @@ export interface PhaseEvent {
 }
 
 export interface EngineStatus {
-  state: "starting" | "ready" | "error";
+  /** "asleep": unloaded after sitting idle (`speechIdleMinutes`); loads again when needed. */
+  state: "starting" | "ready" | "asleep" | "error";
   message: string | null;
   /** Something the user can do about an error: download the processor engine (the GPU one wouldn't start). */
   fix?: "download-cpu-engine" | null;
@@ -354,6 +359,8 @@ export interface Component {
   /** Sizes on offer (speech and command models), and the chosen one. Empty otherwise. */
   variants: ComponentVariant[];
   variant: string | null;
+  /** Which of Murmur's features need it: "Used for …". */
+  usedFor: string;
   /** A model file of the user's own that Murmur uses where it is (see `useLocalModel`), instead of a download. */
   localFile: string | null;
 }
@@ -391,8 +398,16 @@ export interface ComponentVariant {
   name: string;
   purpose: string;
   sizeBytes: number;
+  /** Graphics memory while loaded, in MB; 0 when not known. */
+  vramMb: number;
   /** Suits this PC. */
   recommended: boolean;
+  /** A copy is on this PC (it's checked before it's used). */
+  onPc: boolean;
+  /** The file Murmur uses now. */
+  inUse: boolean;
+  /** Can go to the Recycle Bin: on this PC and not in use. */
+  removable: boolean;
 }
 
 /** What this PC can run, from hardware.rs. */
@@ -521,6 +536,9 @@ export const api = {
   /** Chooses a size of the speech or command model; it shows as missing until downloaded. */
   setComponentVariant: (id: ComponentId, variant: string) =>
     invoke<ComponentsStatus>("set_component_variant", { id, variant }),
+  /** Moves a downloaded size that isn't in use to the Recycle Bin. */
+  removeComponentVariant: (id: ComponentId, variant: string) =>
+    invoke<ComponentsStatus>("remove_component_variant", { id, variant }),
   /** Looks for the notes, command and translation models in LM Studio, Hugging Face, Ollama, GPT4All and Jan folders (headers only). */
   findLocalModels: () => invoke<LocalModelCandidate[]>("find_local_models"),
   /** Opens the file picker for a model file and checks it for `role`. Null when cancelled. Doesn't use it yet. */

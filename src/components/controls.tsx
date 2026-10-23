@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import type { EngineStatus, LocalModelStatus } from "../lib/api";
 
 const spring = { type: "spring", stiffness: 520, damping: 38 } as const;
@@ -45,7 +45,7 @@ export function Segmented<T extends string>({
   onChange,
 }: {
   value: T;
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; icon?: ReactNode }[];
   onChange: (v: T) => void;
 }) {
   const id = useId();
@@ -54,6 +54,7 @@ export function Segmented<T extends string>({
       {options.map((o) => (
         <button key={o.value} className="segment" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
           {o.value === value && <motion.span layoutId={`seg-${id}`} className="segment-pill" transition={spring} />}
+          {o.icon}
           {o.label}
         </button>
       ))}
@@ -86,7 +87,13 @@ export function Keys({ keys, active = false }: { keys: string[]; active?: boolea
 
 export function EngineChip({ status }: { status: EngineStatus }) {
   const label =
-    status.state === "ready" ? "Ready · on-device" : status.state === "starting" ? "Loading speech model" : "Engine offline";
+    status.state === "ready"
+      ? "Ready · on-device"
+      : status.state === "starting"
+        ? "Loading speech model"
+        : status.state === "asleep"
+          ? "Unloaded · loads when needed"
+          : "Engine offline";
   return (
     <span className="chip" title={status.message ?? undefined}>
       <span className="dot" data-state={status.state} />
@@ -104,7 +111,7 @@ export function ModelChip({ status }: { status: LocalModelStatus }) {
         ? "Loading"
         : status.state === "error"
           ? (status.message ?? "Couldn't load")
-          : "Not loaded";
+          : "Loads when needed";
   return (
     <span className="chip model-chip" title={status.message ?? undefined}>
       <span className="dot" data-state={status.state} />

@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { api, type ApiKeys, type CloudProvider, type Settings } from "../lib/api";
 import { PROVIDERS, providerInfo } from "../lib/cloud";
+import { ProviderMark } from "./brands";
 import { Segmented } from "./controls";
 
 const NO_KEYS: ApiKeys = { claude: null, openai: null, gemini: null };
@@ -17,7 +18,20 @@ export function useApiKeys() {
 }
 
 export function ProviderPicker({ value, onChange }: { value: CloudProvider; onChange: (p: CloudProvider) => void }) {
-  return <Segmented<CloudProvider> value={value} onChange={onChange} options={PROVIDERS.map((p) => ({ value: p.id, label: p.name }))} />;
+  return (
+    <Segmented<CloudProvider>
+      value={value}
+      onChange={onChange}
+      options={PROVIDERS.map((p) => ({ value: p.id, label: p.name, icon: <ProviderMark provider={p.id} /> }))}
+    />
+  );
+}
+
+/** What a provider does with what Murmur sends, where it's worth knowing. */
+export function providerNote(provider: CloudProvider): string | null {
+  return provider === "gemini"
+    ? "With a free Gemini key, Google may use what you send to improve its products, and people may review it. A key on a paid (billing) plan doesn't."
+    : null;
 }
 
 /**

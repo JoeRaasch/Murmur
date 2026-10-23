@@ -7,6 +7,7 @@ import { HotkeyPicker } from "../components/HotkeyPicker";
 import {
   isModelComponentId,
   LOCAL_MODEL_FIELD,
+  ChangeModelFile,
   LocalModelOffer,
   useLocalModelCandidates,
   useLocalModelUse,
@@ -15,7 +16,9 @@ import { RememberedVoices } from "../components/RememberedVoices";
 import { EraseSheet } from "../components/StartFresh";
 import { SpeedMark, useSpeedCheck } from "../components/SpeedCheck";
 import { TierBadge } from "../components/ThisPc";
-import { ApiKeyField, ModelSelect, ProviderPicker, useApiKeys } from "../components/cloud";
+import { ApiKeyField, ModelSelect, ProviderPicker, providerNote, useApiKeys } from "../components/cloud";
+import { SpeechModels } from "../components/SpeechModels";
+import { ProviderMark } from "../components/brands";
 import { CalendarLinkField, CalendarSteps } from "../components/calendar";
 import { useCalendar } from "../lib/calendar";
 import { modelTerms } from "../lib/modelTerms";
@@ -29,6 +32,7 @@ import {
   type LocalModelCheck,
   type ModelComponentId,
   type LocalModels,
+  type CloudProvider,
   type ModelEngine,
   type Settings as SettingsT,
 } from "../lib/api";
@@ -57,9 +61,10 @@ const LANGUAGES = [
   ["nl", "Dutch"],
 ] as const;
 
-const engines = (cloud: string): { value: ModelEngine; label: string }[] => [
-  { value: "local", label: "Local" },
-  { value: "cloud", label: cloud },
+/** Local or Cloud; the hint under each switch names the provider, and its logo marks Cloud. */
+const engines = (provider: CloudProvider) => [
+  { value: "local" as ModelEngine, label: "Local" },
+  { value: "cloud" as ModelEngine, label: "Cloud", icon: <ProviderMark provider={provider} size={13} /> },
 ];
 
 /** Saves on blur or Enter, because changing these paths restarts the engine that uses them. */
@@ -189,6 +194,7 @@ function ComponentsCard({
               {c.name}
               {c.required && <span className="tag">Required</span>}
             </div>
+            {c.usedFor && <div className="used-for">{c.usedFor}</div>}
             <div className="row-hint">{c.purpose}</div>
             {modelTerms(c.id) && <div className="row-hint">{modelTerms(c.id)}</div>}
             {c.localFile && c.installed && (
@@ -219,6 +225,9 @@ function ComponentsCard({
           <span className="component-size tabular">{formatBytes(c.sizeBytes)}</span>
           <ComponentChip component={c} />
           <span className="component-action">
+            {isModelComponentId(c.id) && c.installed && !isActive(c.state) && (
+              <ChangeModelFile component={c} onUsed={onUsed} disabled={status.downloading} />
+            )}
             {downloadable(c) && (
               <button className="btn" onClick={() => download([c.id])}>
                 {c.state === "error" ? <RotateCw size={14} /> : <Download size={14} />}
@@ -378,6 +387,14 @@ function CommandModelStatus({ status, model }: { status: ComponentsStatus | null
   );
 }
 
+const SPEECH_IDLE_CHOICES = [
+  [0, "Keep it loaded"],
+  [5, "After 5 minutes"],
+  [15, "After 15 minutes"],
+  [30, "After 30 minutes"],
+  [60, "After an hour"],
+] as const;
+
 const IDLE_CHOICES = [
   [5, "After 5 minutes"],
   [10, "After 10 minutes"],
@@ -490,7 +507,7 @@ export function Settings({
   const [calendarHelp, setCalendarHelp] = useState(false);
   const cloud = providerInfo(settings.cloudProvider);
   const hasKey = keys[cloud.id] !== null;
-  const ENGINES = engines(cloud.name);
+  const ENGINES = engines(cloud.id);
   const localTranslation = settings.translationEngine === "local";
   const translatedBy = localTranslation ? "Uses TranslateGemma on this PC." : `Uses ${cloud.name}, which needs an API key.`;
   const commandOn = settings.commandEnabled;
@@ -500,8 +517,6 @@ export function Settings({
   const commandItem = components?.items.find((c) => c.id === "command-model");
   const commandName = commandItem?.variants.find((v) => v.id === commandItem.variant)?.name ?? "Qwen 3.5 9B";
   const speechItem = components?.items.find((c) => c.id === "speech-model");
-  const parakeetItem = components?.items.find((c) => c.id === "english-speech-model");
-  const englishDictation = settings.language === "en" || settings.language === "auto";
   const onGpu = components?.gpu === "nvidia" && !(engine.message ?? "").startsWith("Running on the processor");
 
   return (
@@ -538,6 +553,24 @@ export function Settings({
           }
         >
           <Segmented<ModelEngine> value={settings.polishEngine} onChange={(v) => set("polishEngine", v)} options={ENGINES} />
+        </RevealRow>
+        <RevealRow
+          id="dictation.polish-style"
+          show={settings.polishEnabled}
+          hint={
+            settings.polishStyle === "light"
+              ? "Punctuation, capitals and um/uh only. Every other word stays as you said it."
+              : "Also drops self-corrections and false starts, formats lists and matches the app's tone."
+          }
+        >
+          <Segmented<"light" | "full">
+            value={settings.polishStyle}
+            onChange={(v) => set("polishStyle", v)}
+            options={[
+              { value: "light", label: "Light" },
+              { value: "full", label: "Full" },
+            ]}
+          />
         </RevealRow>
         <RevealRow id="dictation.polish-model" show={settings.polishEnabled && localPolish && !(commandOn && localCommand)}>
           <CommandModelStatus status={components} model={localModels.command} />
@@ -730,7 +763,7 @@ export function Settings({
 
       <SectionTitle id="cloud" />
       <div className="card">
-        <Row id="cloud.provider">
+        <Row id="cloud.provider" hint={providerNote(settings.cloudProvider) ?? undefined}>
           <ProviderPicker value={settings.cloudProvider} onChange={(v) => set("cloudProvider", v)} />
         </Row>
         <Row
@@ -788,54 +821,26 @@ export function Settings({
             <RotateCw size={15} />
           </button>
         </Row>
-        <Row
-          id="engine.dictation-engine"
-          hint={
-            settings.dictationEngine === "parakeet"
-              ? englishDictation
-                ? "Parakeet: fast English on the processor, word for word. Doesn't use your Dictionary words as hints."
-                : "Parakeet only knows English, so with your dictation language Whisper is used."
-              : "Whisper: about 100 languages, and your Dictionary words help it spell names."
-          }
-        >
-          {settings.dictationEngine === "parakeet" && components && parakeetItem && !parakeetItem.installed && (
-            <GetComponent status={components} id="english-speech-model" />
-          )}
-          <Segmented<"whisper" | "parakeet">
-            value={settings.dictationEngine}
-            onChange={(v) => set("dictationEngine", v)}
-            options={[
-              { value: "whisper", label: "Whisper" },
-              { value: "parakeet", label: "Parakeet" },
-            ]}
-          />
-        </Row>
-        {components && speechItem && speechItem.variants.length > 0 && (
-          <Row
-            id="engine.model"
-            hint={
-              speechItem.installed
-                ? speechItem.purpose
-                : `${speechItem.purpose} Not downloaded yet; dictation keeps using the model you have until it is.`
-            }
-          >
-            {!speechItem.installed && <GetComponent status={components} id="speech-model" />}
-            <select
-              className="input"
-              style={{ width: 320 }}
-              value={speechItem.variant ?? ""}
-              disabled={isActive(speechItem.state)}
-              onChange={(e) => api.setComponentVariant("speech-model", e.target.value).then(onComponents).catch(() => {})}
-            >
-              {speechItem.variants.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name} · {formatBytes(v.sizeBytes)}
-                  {v.recommended ? " · best fit" : ""}
-                </option>
-              ))}
-            </select>
-          </Row>
+        {components && speechItem && (
+          <>
+            <Row id="engine.model" hint={speechItem.usedFor}>{null}</Row>
+            <SpeechModels settings={settings} status={components} onEngine={(v) => set("dictationEngine", v)} onStatus={onComponents} />
+          </>
         )}
+        <Row id="engine.idle">
+          <select
+            className="input"
+            style={{ width: 220 }}
+            value={settings.speechIdleMinutes}
+            onChange={(e) => set("speechIdleMinutes", Number(e.target.value))}
+          >
+            {SPEECH_IDLE_CHOICES.map(([minutes, label]) => (
+              <option key={minutes} value={minutes}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </Row>
         {components && <SpeedRow settings={settings} status={components} onSettings={onChange} onStatus={onComponents} />}
       </div>
 

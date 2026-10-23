@@ -28,10 +28,10 @@ and single-instance plugins; `src/lib/report-errors.ts` reports to the local ter
 |---|---|---|
 | Speech engine (whisper.cpp b5454, CUDA or CPU) | `github.com/ggml-org/whisper.cpp/releases` | SHA-256 + size, plus a SHA-256 for every kept exe/DLL |
 | Backup speech engine (whisper.cpp b5454 CPU build; NVIDIA PCs) | `github.com/ggml-org/whisper.cpp/releases` | SHA-256 + size, plus kept files |
-| Speech model (`ggml-large-v3-turbo.bin`, `ggml-large-v3-turbo-q5_0.bin`, `ggml-small.bin` or `ggml-base.bin`) | `huggingface.co/ggerganov/whisper.cpp` | SHA-256 + size |
+| Speech model (`ggml-large-v3-turbo.bin`, `ggml-large-v3-turbo-q5_0.bin`, `ggml-large-v3.bin`, `ggml-medium.bin`, `ggml-small.bin`, `ggml-base.bin` or `ggml-tiny.bin`) | `huggingface.co/ggerganov/whisper.cpp` | SHA-256 + size |
 | English speech model (Parakeet TDT 0.6B v2 int8) | `github.com/k2-fsa/sherpa-onnx/releases` | SHA-256 + size, plus kept files |
 | Meeting models (Silero VAD, pyannote segmentation, CAM++) | `github.com/k2-fsa/sherpa-onnx/releases` | SHA-256 + size |
-| Translator engine (llama.cpp b11757, CUDA or Vulkan) | `github.com/ggml-org/llama.cpp/releases` | SHA-256 + size, plus kept files |
+| Language model engine (llama.cpp b11757, CUDA or Vulkan) | `github.com/ggml-org/llama.cpp/releases` | SHA-256 + size, plus kept files |
 | Translation model (TranslateGemma 4B Q4_K_M) | `huggingface.co/mradermacher/translategemma-4b-it-GGUF` | SHA-256 + size |
 | Notes model (Qwen 3.8 27B UD-Q4_K_XL) | `huggingface.co/unsloth/Qwen3.8-27B-GGUF` | SHA-256 + size |
 | Command model (Qwen 3.5 9B or 4B, Q4_K_M) | `huggingface.co/unsloth/Qwen3.5-9B-GGUF`, `huggingface.co/unsloth/Qwen3.5-4B-GGUF` | SHA-256 + size |
@@ -76,6 +76,10 @@ JavaScript runtime installed yt-dlp warns and uses the formats it can get withou
 | Claude | `POST https://api.anthropic.com/v1/messages` | `x-api-key` header |
 | ChatGPT | `POST https://api.openai.com/v1/responses` (with `"store": false`) | Bearer header |
 | Gemini | `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` | `x-goog-api-key` header (never in the URL) |
+
+With a free Gemini key, Google may use what is sent to improve its products and people may review it; a paid (billing) key doesn't. Settings → Cloud AI says so next to the Gemini choice.
+
+Polish (cloud or local) has a safety check: if the rewrite adds or drops too many words, the dictation is typed as heard. The default `polishStyle` is `light` (punctuation, capitals and um/uh only).
 
 Only the provider selected in Settings → Cloud AI (`settings.cloud_provider`) is called. These
 clients follow no redirects (`redirect::Policy::none()`), so the key headers can never be sent on
@@ -185,7 +189,7 @@ children in a job object (`child.rs`), so they end with Murmur. Requests Murmur 
 `MURMUR_PROFILE_DIR` (dev only) moves the settings, keys and database elsewhere. Release builds
 remove `WEBVIEW2_*` environment variables at startup, so nothing can start Murmur with WebView2
 remote debugging on. Deleting a
-meeting deletes its audio folder; uninstalling leaves all of the above.
+meeting deletes its audio folder; uninstalling leaves all of the above. Settings → Speech engine can move an unused downloaded model size to the Windows Recycle Bin (`components.rs::remove_variant`; never the size in use, never a file the user chose, only on a local hard drive; Windows asks first if it would delete the file for good). The idle unload (`speechIdleMinutes`) only frees memory and touches no files.
 
 Settings → Start fresh (`erase.rs`, `erase_everything`) erases all of the above at the user's
 request, after two confirmations: each meeting's `me.wav`/`them.wav` (and a leftover link

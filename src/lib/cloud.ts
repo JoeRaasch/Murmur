@@ -24,6 +24,7 @@ export const PROVIDERS: ProviderInfo[] = [
     modelField: "polishModel",
     suggested: [
       ["claude-opus-5-5", "Claude Opus 5.5 — best quality"],
+      ["claude-fable-5-1", "Claude Fable 5.1 — deepest reasoning, slowest"],
       ["claude-sonnet-5-5", "Claude Sonnet 5.5 — balanced"],
       ["claude-haiku-5-5", "Claude Haiku 5.5 — fastest"],
     ],
@@ -35,7 +36,11 @@ export const PROVIDERS: ProviderInfo[] = [
     keyPlaceholder: "sk-…",
     keysUrl: "platform.openai.com/api-keys",
     modelField: "openaiModel",
-    suggested: [["gpt-5.5", "GPT-5.5"]],
+    suggested: [
+      ["gpt-6.1-sol", "GPT-6.1 Sol — balanced"],
+      ["gpt-6-astra", "GPT-6 Astra — best quality"],
+      ["gpt-6-luna", "GPT-6 Luna — fastest"],
+    ],
   },
   {
     id: "gemini",
@@ -44,7 +49,11 @@ export const PROVIDERS: ProviderInfo[] = [
     keyPlaceholder: "AIza…",
     keysUrl: "aistudio.google.com/apikey",
     modelField: "geminiModel",
-    suggested: [["gemini-3.8-flash", "Gemini 3.8 Flash — fast"]],
+    suggested: [
+      ["gemini-3.8-flash", "Gemini 3.8 Flash — fast, newest"],
+      ["gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite — fastest, cheapest"],
+      ["gemini-3.1-pro-preview", "Gemini 3.1 Pro (preview) — best quality"],
+    ],
   },
 ];
 

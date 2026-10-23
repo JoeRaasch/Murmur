@@ -4561,3 +4561,166 @@ mark.hl {
 .hint-warn {
   color: var(--warn);
 }
+
+/* ---------- Speech model picker (Settings → Speech engine) ---------- */
+
+.logo-mark {
+  flex: none;
+}
+
+.segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.dot[data-state="asleep"] {
+  background: var(--text-3);
+  box-shadow: 0 0 0 3px var(--surface-sunken);
+}
+
+.dot[data-state="active"] {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.model-picker {
+  padding: 0 20px 16px;
+}
+
+.model-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 2px 8px;
+  color: var(--text-2);
+}
+
+.model-group-name {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.model-group-note {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.model-row {
+  padding: 10px 12px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--stroke);
+  transition:
+    box-shadow 180ms,
+    background 180ms;
+}
+
+.model-row + .model-row {
+  margin-top: 6px;
+}
+
+.model-row[data-active] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.model-row[data-disabled] {
+  opacity: 0.6;
+}
+
+.model-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+}
+
+.model-name {
+  font-weight: 600;
+}
+
+.model-meta {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.model-line .tag {
+  margin-left: 0;
+}
+
+.model-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.model-active {
+  padding: 0 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.model-purpose {
+  margin: 2px 0 0 17px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.model-progress,
+.model-confirm,
+.model-row > .inline-error {
+  overflow: hidden;
+  margin-left: 17px;
+}
+
+.model-progress .progress {
+  display: block;
+  margin-top: 10px;
+}
+
+.model-confirm {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.model-confirm > span:first-child {
+  flex: 1;
+  padding-top: 10px;
+}
+
+.model-confirm-actions {
+  display: inline-flex;
+  gap: 6px;
+  padding-top: 10px;
+}
+
+.model-error {
+  overflow: hidden;
+  margin-top: 10px;
+}
+
+.used-for {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.model-picker + .row {
+  border-top: 1px solid var(--stroke);
+}
+
+/* "Change file…" beside an installed model (Settings → Components). */
+.change-file {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 240px;
+  text-align: right;
+}

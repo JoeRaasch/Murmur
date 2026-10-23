@@ -77,6 +77,11 @@ pub struct Variant {
     url: &'static str,
     sha256: &'static str,
     pub size: u64,
+    /// Graphics memory while loaded, in MB (measured with whisper.cpp b5454
+    /// CUDA, flash attention on); 0 where not measured.
+    pub vram_mb: u32,
+    /// Used when the settings name no size.
+    pub default: bool,
 }
 
 impl Variant {
@@ -90,9 +95,30 @@ impl Variant {
 }
 
 /// Whisper models, from ggerganov/whisper.cpp on Hugging Face (hashes and
-/// sizes from its LFS metadata). The first is the default: `speech_model`
-/// left empty means it, so settings from before variants keep working.
+/// sizes from its LFS metadata), heaviest to lightest. The `default` one is
+/// what `speech_model` left empty means, so settings from before variants
+/// keep working.
 pub const SPEECH_VARIANTS: &[Variant] = &[
+    Variant {
+        id: crate::hardware::SPEECH_LARGE,
+        name: "Whisper large-v3",
+        purpose: "The most accurate Whisper, in about 100 languages. Twice as slow as turbo and needs twice the graphics memory, for a small gain.",
+        url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin",
+        sha256: "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2",
+        size: 3_095_033_483,
+        vram_mb: 3_880,
+        default: false,
+    },
+    Variant {
+        id: crate::hardware::SPEECH_MEDIUM,
+        name: "Whisper medium",
+        purpose: "The older middle size. Turbo is as big, faster and usually more accurate, so pick this only if turbo gives you trouble.",
+        url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin",
+        sha256: "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208",
+        size: 1_533_763_059,
+        vram_mb: 2_250,
+        default: false,
+    },
     Variant {
         id: crate::hardware::SPEECH_TURBO,
         name: "Whisper large-v3 turbo",
@@ -100,6 +126,8 @@ pub const SPEECH_VARIANTS: &[Variant] = &[
         url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin",
         sha256: "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69",
         size: 1_624_555_275,
+        vram_mb: 2_200,
+        default: true,
     },
     Variant {
         id: crate::hardware::SPEECH_TURBO_Q5,
@@ -108,6 +136,8 @@ pub const SPEECH_VARIANTS: &[Variant] = &[
         url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
         sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
         size: 574_041_195,
+        vram_mb: 1_190,
+        default: false,
     },
     Variant {
         id: crate::hardware::SPEECH_SMALL,
@@ -116,14 +146,28 @@ pub const SPEECH_VARIANTS: &[Variant] = &[
         url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
         sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
         size: 487_601_967,
+        vram_mb: 1_150,
+        default: false,
     },
     Variant {
         id: crate::hardware::SPEECH_BASE,
         name: "Whisper base",
-        purpose: "The lightest model, for slow PCs. Noticeably less accurate; Parakeet is better for English.",
+        purpose: "A very light model, for slow PCs. Noticeably less accurate; Parakeet is better for English.",
         url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin",
         sha256: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
         size: 147_951_465,
+        vram_mb: 700,
+        default: false,
+    },
+    Variant {
+        id: crate::hardware::SPEECH_TINY,
+        name: "Whisper tiny",
+        purpose: "The smallest Whisper. Quick anywhere but makes many mistakes; for trying Murmur out on a very slow PC.",
+        url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",
+        sha256: "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
+        size: 77_691_713,
+        vram_mb: 610,
+        default: false,
     },
 ];
 
@@ -136,6 +180,8 @@ pub const COMMAND_VARIANTS: &[Variant] = &[
         url: "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
         sha256: "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
         size: 5_680_522_464,
+        vram_mb: 0,
+        default: true,
     },
     Variant {
         id: crate::hardware::COMMAND_4B,
@@ -144,11 +190,13 @@ pub const COMMAND_VARIANTS: &[Variant] = &[
         url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
         sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
         size: 2_740_937_888,
+        vram_mb: 0,
+        default: false,
     },
 ];
 
 fn variant(list: &'static [Variant], id: &str) -> &'static Variant {
-    list.iter().find(|v| v.id == id).unwrap_or(&list[0])
+    list.iter().find(|v| v.id == id).or_else(|| list.iter().find(|v| v.default)).unwrap_or(&list[0])
 }
 
 /// The variants a component offers, and which one the settings ask for.
@@ -175,6 +223,39 @@ fn variant_matches(id: &str, s: &Settings) -> bool {
     let wanted = variant(list, chosen).file_name();
     Path::new(path).file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(wanted))
         || chosen_file(s, path).is_some_and(|c| c.counts_as == chosen)
+}
+
+/// The components folder the settings name, or the default one.
+fn folder_of(s: &Settings) -> PathBuf {
+    if s.components_dir.trim().is_empty() { default_dir() } else { PathBuf::from(&s.components_dir) }
+}
+
+/// The model file a component with sizes uses now.
+fn current_model<'a>(s: &'a Settings, id: &str) -> &'a str {
+    match id {
+        "speech-model" => &s.model_path,
+        _ => &s.command_model,
+    }
+}
+
+/// A file called `name` of `size` bytes in the folder of the model in use
+/// (where models kept by hand sit together), not yet checked.
+fn sibling_copy(s: &Settings, id: &str, name: &str, size: u64) -> Option<PathBuf> {
+    if variants_of(id, s).is_none() {
+        return None;
+    }
+    let path = Path::new(current_model(s, id)).parent()?.join(name);
+    fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == size).then_some(path)
+}
+
+/// Where a size of a model is already on this PC (Murmur's models folder,
+/// or beside the model in use), going by name and size.
+fn variant_copy(s: &Settings, id: &str, v: &Variant) -> Option<PathBuf> {
+    let own = folder_of(s).join("models").join(v.file_name());
+    if fs::symlink_metadata(&own).is_ok_and(|m| m.is_file() && m.len() == v.size) {
+        return Some(own);
+    }
+    sibling_copy(s, id, v.file_name(), v.size)
 }
 
 /// The record of a file the user chose to use in place (see `use_local`), if `path` is one.
@@ -288,7 +369,7 @@ fn specs(nvidia: bool, s: &Settings) -> Vec<Spec> {
         },
         Spec {
             id: "translator-engine",
-            name: "Translator engine",
+            name: "Language model engine",
             purpose: "llama.cpp, which runs the local translation and notes models.",
             required: false,
             folder: "llama-cpp",
@@ -578,6 +659,8 @@ pub struct Component {
     /// The sizes on offer (speech and command models), and the one chosen.
     variants: Vec<VariantInfo>,
     variant: Option<&'static str>,
+    /// Which of Murmur's features need it, in one sentence ("Used for …").
+    used_for: &'static str,
     /// A model file of the user's own that Murmur uses where it is ("Use a
     /// file you already have"), instead of a download.
     local_file: Option<String>,
@@ -590,8 +673,16 @@ pub struct VariantInfo {
     name: &'static str,
     purpose: &'static str,
     size_bytes: u64,
+    /// Graphics memory while loaded, in MB; 0 when not known.
+    vram_mb: u32,
     /// Suits this PC.
     recommended: bool,
+    /// A copy is on this PC (it may still be checked before it's used).
+    on_pc: bool,
+    /// The file Murmur uses now.
+    in_use: bool,
+    /// Can go to the Recycle Bin from Settings: on this PC, not in use.
+    removable: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -606,6 +697,24 @@ pub struct ComponentsStatus {
     onboarded: bool,
     downloading: bool,
     items: Vec<Component>,
+}
+
+/// Which of Murmur's features a component is for, in words for the user.
+fn used_for(id: &str) -> &'static str {
+    match id {
+        "speech-engine" => "Used for dictation, meetings and transcribing files: it runs the speech model.",
+        "speech-engine-cpu" => "Used for dictation and meetings when the graphics card's engine can't start.",
+        "speech-model" => "Used for dictation, meetings and transcribing files: it recognises your words.",
+        "english-speech-model" => "Used for English dictation and meetings when you choose Parakeet.",
+        "meeting-models" => "Used for meetings: finds when someone is speaking and tells voices apart.",
+        "translator-engine" => "Used for translation, meeting notes, polish and Command Mode on this PC: it runs those language models.",
+        "translator-model" => "Used for meetings and dictation in another language: translates into English on this PC.",
+        "notes-model" => "Used after a meeting: writes the summary, decisions and action items on this PC.",
+        "command-model" => "Used for Command Mode and polish on this PC: rewrites selected text, and tidies dictation.",
+        "media-decoder" => "Used for transcribing audio and video files.",
+        "link-reader" => "Used for transcribing a YouTube video or other web page from its link.",
+        _ => "",
+    }
 }
 
 /// A plain note about a component on this PC, when there's one worth showing.
@@ -1298,12 +1407,20 @@ fn component_items(nvidia: bool, s: &Settings, progress: &HashMap<&'static str, 
             let (variants, chosen) = match variants_of(spec.id, s) {
                 Some((list, chosen)) => (
                     list.iter()
-                        .map(|v| VariantInfo {
-                            id: v.id,
-                            name: v.name,
-                            purpose: v.purpose,
-                            size_bytes: v.size,
-                            recommended: recommended_variant(v.id),
+                        .map(|v| {
+                            let copy = variant_copy(s, spec.id, v);
+                            let in_use = present(spec.id, s) && copy.as_deref().is_some_and(|c| same_path(&c.to_string_lossy(), current_model(s, spec.id)));
+                            VariantInfo {
+                                id: v.id,
+                                name: v.name,
+                                purpose: v.purpose,
+                                size_bytes: v.size,
+                                vram_mb: v.vram_mb,
+                                recommended: recommended_variant(v.id),
+                                on_pc: copy.is_some(),
+                                in_use,
+                                removable: !in_use && copy.as_deref().is_some_and(|c| win::on_fixed_drive(c) && chosen_file(s, &c.to_string_lossy()).is_none()),
+                            }
                         })
                         .collect(),
                     Some(variant(list, chosen).id),
@@ -1327,6 +1444,7 @@ fn component_items(nvidia: bool, s: &Settings, progress: &HashMap<&'static str, 
                 error: p.error,
                 variants,
                 variant: chosen,
+                used_for: used_for(spec.id),
                 local_file: model_path(s, spec.id).filter(|p| installed && chosen_file(s, p).is_some()).map(String::from),
             }
         })
@@ -1354,8 +1472,7 @@ impl Components {
     }
 
     fn dir(&self) -> PathBuf {
-        let dir = self.settings.lock().components_dir.clone();
-        if dir.trim().is_empty() { default_dir() } else { PathBuf::from(dir) }
+        folder_of(&self.settings.lock())
     }
 
     /// Where engines go: the components folder, unless that's on a network
@@ -1671,6 +1788,38 @@ impl Components {
         Ok(())
     }
 
+    /// Moves a downloaded size of a model that isn't in use to the Recycle
+    /// Bin, to get its space back. Only Murmur's pinned files, found by name
+    /// and size; never the one in use or a file the user chose.
+    pub fn remove_variant(&self, id: &str, choice: &str) -> Result<()> {
+        let list = match id {
+            "speech-model" => SPEECH_VARIANTS,
+            "command-model" => COMMAND_VARIANTS,
+            _ => bail!("{id} comes in one size"),
+        };
+        let v = list.iter().find(|v| v.id == choice).ok_or_else(|| anyhow!("Unknown size {choice}"))?;
+        if self.downloading.load(Ordering::Relaxed) {
+            bail!("Wait for the downloads to finish, then try again");
+        }
+        let s = self.settings.lock().clone();
+        let path = variant_copy(&s, id, v).ok_or_else(|| anyhow!("{} isn't on this PC", v.name))?;
+        let text = path.to_string_lossy().to_string();
+        if same_path(&text, current_model(&s, id)) {
+            bail!("{} is the one Murmur uses now. Choose another size first", v.name);
+        }
+        if chosen_file(&s, &text).is_some() {
+            bail!("{} is a file you chose yourself, so Murmur leaves it alone", path.display());
+        }
+        if !win::on_fixed_drive(&path) || is_reparse(&path) {
+            bail!("{} isn't on a drive with a Recycle Bin, so Murmur won't remove it", path.display());
+        }
+        win::to_recycle_bin(&path).map_err(|e| anyhow!("Couldn't move {} to the Recycle Bin: {e}", v.name))?;
+        CHECKS.lock().retain(|c| !same_path(&c.path, &text));
+        self.update_settings(|s| s.model_checks.retain(|c| !same_path(&c.path, &text)))?;
+        self.emit();
+        Ok(())
+    }
+
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
     }
@@ -1829,6 +1978,25 @@ impl Components {
                 meter.set("verifying");
                 if self.hash_file(&target, Some(&mut meter))? == art.sha256 {
                     return self.set_path(spec.id, &target);
+                }
+                meter.done = 0;
+            }
+            // Or next to the size in use, for models kept in a folder of the
+            // user's own: checked once and recorded, so a change is caught.
+            let beside = sibling_copy(&self.settings.lock(), spec.id, file_name(art), art.size).filter(|p| *p != target);
+            if let Some(beside) = beside {
+                meter.set("verifying");
+                if self.hash_file(&beside, Some(&mut meter))? == art.sha256 {
+                    let meta = fs::metadata(&beside)?;
+                    self.record_check(ModelCheck {
+                        path: beside.to_string_lossy().to_string(),
+                        size: meta.len(),
+                        modified: modified_ns(&meta),
+                        sha256: art.sha256.to_string(),
+                        chosen: false,
+                        counts_as: String::new(),
+                    })?;
+                    return self.set_path(spec.id, &beside);
                 }
                 meter.done = 0;
             }
@@ -2207,6 +2375,46 @@ mod win {
             }
             _ => true,
         }
+    }
+
+    /// On a hard drive of this PC, the only kind with a Recycle Bin.
+    pub fn on_fixed_drive(path: &Path) -> bool {
+        const DRIVE_FIXED: u32 = 3;
+        let Some(path) = resolved(path) else { return false };
+        let Some(Component::Prefix(prefix)) = path.components().next() else { return false };
+        match prefix.kind() {
+            Prefix::Disk(d) | Prefix::VerbatimDisk(d) => {
+                let root: Vec<u16> = format!("{}:\\", d as char).encode_utf16().chain(Some(0)).collect();
+                unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
+            }
+            _ => false,
+        }
+    }
+
+    /// Moves a file to the Recycle Bin. If Windows would delete it for good
+    /// instead (too big for the bin, or the bin is off), it asks first.
+    pub fn to_recycle_bin(path: &Path) -> io::Result<()> {
+        use windows::Win32::UI::Shell::{
+            SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE,
+            SHFILEOPSTRUCTW,
+        };
+        // A list of paths, so it ends with two NULs.
+        let mut from = wide(path);
+        from.push(0);
+        let mut op = SHFILEOPSTRUCTW {
+            wFunc: FO_DELETE,
+            pFrom: windows::core::PCWSTR(from.as_ptr()),
+            fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING).0 as u16,
+            ..Default::default()
+        };
+        let code = unsafe { SHFileOperationW(&mut op) };
+        if code != 0 {
+            return Err(io::Error::other(format!("Windows couldn't move it to the Recycle Bin (code {code})")));
+        }
+        if op.fAnyOperationsAborted.as_bool() || path.exists() {
+            return Err(io::Error::other("It wasn't moved to the Recycle Bin"));
+        }
+        Ok(())
     }
 
     /// Whether `path` can hold folders only this user can change: on this PC,

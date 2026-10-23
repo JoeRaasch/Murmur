@@ -93,10 +93,68 @@ struct StartError {
     fix: Option<&'static str>,
 }
 
+/// The speech engine was unloaded after sitting idle (Settings → Speech
+/// engine, "Free graphics memory"), and loads again when something needs it.
+static ASLEEP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Held while the engine is put to sleep or woken, so the two can't cross.
+static WAKING: Mutex<()> = Mutex::new(());
+
+/// Loads the speech engine again if it was unloaded while idle, and waits
+/// until it's ready. Does nothing when it's running, or stopped for another reason.
+fn wake_whisper(core: &Core) -> anyhow::Result<()> {
+    let _one = WAKING.lock();
+    if core.whisper.is_running() || !ASLEEP.load(std::sync::atomic::Ordering::SeqCst) {
+        return Ok(());
+    }
+    set_engine(&core.app, core, "starting", Some("Loading the speech model again".into()));
+    let s = core.settings.lock().clone();
+    match start_whisper(core, &s, &|_, _| {}) {
+        Ok(started) => {
+            set_engine(&core.app, core, "ready", started.note.or_else(|| components::engines_tamper_warning(&s)));
+            Ok(())
+        }
+        Err(e) => {
+            set_engine_with(&core.app, core, "error", Some(e.message.clone()), e.fix);
+            anyhow::bail!(e.message)
+        }
+    }
+}
+
+/// Unloads the speech engine once it has gone unused for the minutes the
+/// settings ask for (never during a dictation, meeting, import or download).
+fn watch_speech_idle(core: Arc<Core>) {
+    std::thread::Builder::new()
+        .name("speech-idle".into())
+        .spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(20));
+            let minutes = core.settings.lock().speech_idle_minutes;
+            if minutes == 0 || !core.whisper.is_running() || core.whisper.idle_for() < Duration::from_secs(60 * minutes as u64) {
+                continue;
+            }
+            let _one = WAKING.lock();
+            if erase_busy(&core).is_some() || !core.whisper.is_running() {
+                continue;
+            }
+            ASLEEP.store(true, std::sync::atomic::Ordering::SeqCst);
+            core.whisper.stop();
+            set_engine(
+                &core.app,
+                &core,
+                "asleep",
+                Some(format!(
+                    "Unloaded after {} without use, to free graphics memory. It loads again when you dictate.",
+                    if minutes == 1 { "a minute".to_string() } else { format!("{minutes} minutes") }
+                )),
+            );
+        })
+        .expect("spawn speech idle thread");
+}
+
 /// Starts whisper with the settings' engine. If that's the GPU build and it
 /// won't start (old driver, not enough graphics memory), the processor build
 /// takes over when it's installed; otherwise the error says how to get it.
 fn start_whisper(core: &Core, s: &Settings, progress: &dyn Fn(f32, &'static str)) -> Result<Started, StartError> {
+    ASLEEP.store(false, std::sync::atomic::Ordering::SeqCst);
     let gpu = components::is_gpu_engine(&s.whisper_server);
     let first = core.whisper.start_on(&s.whisper_server, &s.model_path, gpu, progress);
     let Err(e) = first else { return Ok(Started { note: None }) };
@@ -315,7 +373,15 @@ fn start_listening(app: &AppHandle, core: &Arc<Core>) {
         let s = core.settings.lock();
         s.dictation_uses_parakeet() && parakeet::available(std::path::Path::new(&s.parakeet_dir))
     };
-    if !core.whisper.is_running() && !parakeet_ready {
+    if !core.whisper.is_running() && !parakeet_ready && ASLEEP.load(std::sync::atomic::Ordering::SeqCst) {
+        // Unloaded while idle: load it while the user talks.
+        let core = core.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = wake_whisper(&core) {
+                eprintln!("speech engine didn't load again: {e:#}");
+            }
+        });
+    } else if !core.whisper.is_running() && !parakeet_ready {
         let message = if components::speech_ready(&core.settings.lock()) {
             "Speech engine is still starting"
         } else {
@@ -484,7 +550,7 @@ fn hear_dictation(app: &AppHandle, core: &Core, s: &Settings, samples: &[f32]) -
             Err(e) => {
                 eprintln!("Parakeet dictation failed: {e:#}");
                 static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-                if !core.whisper.is_running() {
+                if wake_whisper(core).is_err() || !core.whisper.is_running() {
                     anyhow::bail!("The English speech model couldn't load. Reinstall it in Settings → Components, or switch dictation to Whisper");
                 }
                 // Once, on the speech engine's status line (Settings → Speech engine).
@@ -499,6 +565,7 @@ fn hear_dictation(app: &AppHandle, core: &Core, s: &Settings, samples: &[f32]) -
             }
         }
     }
+    wake_whisper(core)?;
     core.whisper.transcribe(audio::encode_wav(samples)?, &s.language, &s.vocabulary_prompt())
 }
 
@@ -715,6 +782,7 @@ async fn start_meeting(
 ) -> Result<meeting::MeetingStatus, String> {
     let core = core.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        wake_whisper(&core).map_err(|e| e.to_string())?;
         let status = core.meetings.start(&core.deps(), title, fallback_title).map_err(|e| e.to_string())?;
         core.update_call_watch();
         Ok(status)
@@ -877,7 +945,10 @@ async fn pick_media_file(app: AppHandle) -> Result<Option<String>, String> {
 #[tauri::command]
 async fn import_media(core: State<'_, Arc<Core>>, path: String) -> Result<import::ImportStatus, String> {
     let core = core.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || core.importer.start(&core.deps(), &path).map_err(|e| format!("{e:#}")))
+    tauri::async_runtime::spawn_blocking(move || {
+        wake_whisper(&core).map_err(|e| format!("{e:#}"))?;
+        core.importer.start(&core.deps(), &path).map_err(|e| format!("{e:#}"))
+    })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -886,7 +957,10 @@ async fn import_media(core: State<'_, Arc<Core>>, path: String) -> Result<import
 #[tauri::command]
 async fn import_link(core: State<'_, Arc<Core>>, url: String) -> Result<import::ImportStatus, String> {
     let core = core.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || core.importer.start_link(&core.deps(), &url).map_err(|e| format!("{e:#}")))
+    tauri::async_runtime::spawn_blocking(move || {
+        wake_whisper(&core).map_err(|e| format!("{e:#}"))?;
+        core.importer.start_link(&core.deps(), &url).map_err(|e| format!("{e:#}"))
+    })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -1109,6 +1183,18 @@ fn set_component_variant(core: State<Arc<Core>>, id: String, variant: String) ->
     Ok(components(&core).status())
 }
 
+/// Moves a downloaded size of a model that isn't in use to the Recycle Bin.
+#[tauri::command]
+async fn remove_component_variant(core: State<'_, Arc<Core>>, id: String, variant: String) -> Result<components::ComponentsStatus, String> {
+    let core = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        components(&core).remove_variant(&id, &variant).map_err(|e| e.to_string())?;
+        Ok(components(&core).status())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Looks for the notes, command and translation models in the folders of
 /// LM Studio, Hugging Face, Ollama, GPT4All, Jan and Murmur itself (file
 /// Murmur's version and the PC details a problem report starts with (see report.rs).
@@ -1184,6 +1270,7 @@ async fn run_speed_test(core: State<'_, Arc<Core>>) -> Result<settings::SpeedTes
     tauri::async_runtime::spawn_blocking(move || {
         let s = core.settings.lock().clone();
         if !s.dictation_uses_parakeet() {
+            wake_whisper(&core).map_err(|e| e.to_string())?;
             let started = Instant::now();
             while !core.whisper.is_running() {
                 if core.engine.lock().state == "error" {
@@ -1488,6 +1575,7 @@ pub fn run() {
             hotkey::install(tx, &hotkey_choice);
             hotkey::set_paste_last(&paste_last_choice);
             command::setup(&handle, core.clone());
+            watch_speech_idle(core.clone());
             voices::setup(core.clone());
             {
                 let (handle, core) = (handle.clone(), core.clone());
@@ -1588,6 +1676,7 @@ pub fn run() {
             choose_components_dir,
             download_components,
             set_component_variant,
+            remove_component_variant,
             find_local_models,
             problem_details,
             open_report,

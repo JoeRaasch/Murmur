@@ -28,6 +28,14 @@ The interface uses **Inter** (via the `@fontsource-variable/inter` package), Cop
 Project Authors (https://github.com/rsms/inter), licensed under the SIL Open Font License 1.1
 (full text below).
 
+### Logos
+
+The icon data for the Claude, Google Gemini and NVIDIA marks shown in Settings and Setup comes from
+**Simple Icons** (https://simpleicons.org), released under CC0 1.0 (public domain dedication). The
+marks themselves are trademarks of Anthropic, Google and NVIDIA. Murmur uses them only to show which
+service or model a choice uses; it is not made, endorsed or sponsored by any of them. ChatGPT is
+shown with a plain icon.
+
 <!-- generated:start -->
 ### Rust crates compiled into murmur.exe (281)
 
@@ -916,8 +924,8 @@ publisher, not from Murmur.
 | Component | What Murmur downloads | Licence | Source |
 |---|---|---|---|
 | Speech engine | whisper.cpp b5454 (CPU build; CUDA 12.4 build on NVIDIA PCs) | MIT | https://github.com/ggml-org/whisper.cpp |
-| Translator engine | llama.cpp b11757 (CUDA 12.4 build on NVIDIA PCs, Vulkan build otherwise) | MIT | https://github.com/ggml-org/llama.cpp |
-| Speech model | OpenAI Whisper large-v3-turbo (full and q5_0), small, base, in ggml format | MIT | https://huggingface.co/ggerganov/whisper.cpp, from https://github.com/openai/whisper |
+| Language model engine | llama.cpp b11757 (CUDA 12.4 build on NVIDIA PCs, Vulkan build otherwise) | MIT | https://github.com/ggml-org/llama.cpp |
+| Speech model | OpenAI Whisper large-v3-turbo (full and q5_0), large-v3, medium, small, base, tiny, in ggml format | MIT | https://huggingface.co/ggerganov/whisper.cpp, from https://github.com/openai/whisper |
 | English speech model | NVIDIA Parakeet TDT 0.6B v2, int8 ONNX export by sherpa-onnx | CC-BY-4.0 | https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2, export: https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models |
 | Meeting models | Silero VAD | MIT | https://github.com/snakers4/silero-vad |
 | | pyannote segmentation 3.0 (sherpa-onnx export) | MIT | https://huggingface.co/pyannote/segmentation-3.0 |

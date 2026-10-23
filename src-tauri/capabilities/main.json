@@ -38,6 +38,7 @@
     "allow-choose-components-dir",
     "allow-download-components",
     "allow-set-component-variant",
+    "allow-remove-component-variant",
     "allow-find-local-models",
     "allow-problem-details",
     "allow-open-report",

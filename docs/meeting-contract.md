@@ -96,6 +96,8 @@ Errors are returned as rejected promises with a human-readable string.
 | `meetingLanguage` | string | `"auto"` | Whisper language for meetings (`"ja"` for Japanese meetings) |
 | `meetingTranslate` | boolean | `false` | Translate non-English lines into English with Claude |
 | `callDetection` | boolean | `true` | Offer to transcribe when a call starts |
+| `polishStyle` | `"light"` \| `"full"` | `"light"` | How much polish may change. `light`: punctuation, capitals and um/uh only; every other word stays. `full`: also self-corrections, lists and tone. Cloud and local polish both check the result: if it adds or drops too many words, the transcript is typed as heard |
+| `speechIdleMinutes` | number | `0` | Unload the speech engine after this many idle minutes to free graphics memory (`0` keeps it loaded; the UI offers 5, 15, 30, 60). Never unloads during a dictation, meeting, import or download; loads again when needed (dictation, Command Mode, meeting, file or link import, speed test) |
 
 `translate` (dictation) now means "translate the dictation into English with Claude" (the turbo whisper model can't translate). Translation and polish need an Anthropic API key; the shared `polishModel` setting picks the Claude model for all Claude features.
 
@@ -111,10 +113,10 @@ Translation and notes can run on local models through llama.cpp's `llama-server`
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `cloudProvider` | `"claude"` | `"openai"` | `"gemini"` | `"claude"` | The cloud model used for polish, recaps, and translation or notes set to `"cloud"` |
-| `polishModel` / `openaiModel` / `geminiModel` | string | `claude-opus-5-5` / `gpt-5.5` / `gemini-3.8-flash` | Model for each provider |
+| `polishModel` / `openaiModel` / `geminiModel` | string | `claude-opus-5-5` / `gpt-6.1-sol` / `gemini-3.8-flash` | Model for each provider |
 | `translationEngine` | `"local"` | `"cloud"` | `"local"` | Who translates meeting lines and dictation (`"claude"` from older versions is read as `"cloud"`) |\| `"claude"` | `"local"` | Who translates meeting lines and dictation |
 | `notesEngine` | `"local"` | `"cloud"` | `"local"` | Who writes meeting notes. Never falls back to the cloud: with the local model missing, notes stop and the user can choose the cloud for that meeting. "What did I miss?" uses the cloud model, only after the user agrees to send the excerpt |
-| `llamaServer` | string | `""` (filled in when the translator engine installs) | llama.cpp server used for both local models |
+| `llamaServer` | string | `""` (filled in when the language model engine installs) | llama.cpp server used for both local models |
 | `translationModel` | string | `""` (filled in when the translation model installs) | GGUF for the translator |
 | `notesModel` | string | Qwen 3.8 27B Q4_K_XL GGUF in the Hugging Face cache | GGUF for notes |
 | `meetingAudioDir` | string | `%LOCALAPPDATA%\Murmur\meetings` | Where meeting recordings are kept (one folder per meeting) |
@@ -536,16 +538,22 @@ plain `verdict` and `reason`, and two `Recommendation`s (`english`, `otherLangua
 speech model size, dictation engine, component ids to pre-check, command model size,
 translation/notes/polish engines, meeting draft interval and an optional warning.
 
-Each `Component` gains `advice: string | null` (a note about it on this PC), `variants`
-(sizes on offer: `{ id, name, purpose, sizeBytes, recommended }`) and `variant` (the chosen
-one). `recommended` now comes from the PC's tier. New component id `speech-engine-cpu` (NVIDIA
+Each `Component` gains `advice: string | null` (a note about it on this PC), `usedFor: string`
+(a "Used for …" sentence shown in Settings → Components and Setup), `variants`
+(sizes on offer: `{ id, name, purpose, sizeBytes, vramMb, recommended, onPc, inUse, removable }`;
+`vramMb` is graphics memory while loaded, 0 when not measured; `onPc` a copy is on this PC; `inUse` it is the
+file Murmur uses; `removable` it is on this PC, not in use, not a file the user chose, and on a local
+hard drive) and `variant` (the chosen one). `recommended` now comes from the PC's tier. New component id `speech-engine-cpu` (NVIDIA
 PCs only). A component whose chosen size isn't the installed file shows as not installed
 until it's downloaded; dictation keeps using the old file meanwhile.
 
 | Command | Args | Returns |
 |---|---|---|
 | `set_component_variant` | `{ id: "speech-model" \| "command-model", variant: string }` | `ComponentsStatus` (then `download_components` fetches it, or finds and checks a copy already in the folder) |
+| `remove_component_variant` | `{ id: "speech-model" \| "command-model", variant: string }` | `ComponentsStatus`; moves a downloaded size that isn't in use to the Windows Recycle Bin (refuses the size in use, a file the user chose, a non-local drive, or while downloading) |
 | `run_speed_test` | — | `SpeedTest` (`{ seconds, engine, model, gpu, sampleSeconds }`); waits up to 90 s for a starting engine; also saved as `settings.speedTest` |
+
+`EngineStatus.state` is `"starting" | "ready" | "asleep" | "error"`; `asleep` means the engine was unloaded after sitting idle (`speechIdleMinutes`) and loads again when needed.
 
 `EngineStatus` gains `fix: "download-cpu-engine" | null`, set when the GPU speech engine
 wouldn't start and the backup engine isn't installed.

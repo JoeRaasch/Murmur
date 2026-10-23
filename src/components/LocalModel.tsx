@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { HardDrive } from "lucide-react";
+import { FolderOpen, HardDrive } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type Component, type LocalModelCandidate, type LocalModelCheck, type ModelComponentId } from "../lib/api";
 import { isActive, progressOf } from "../lib/components";
@@ -139,6 +139,40 @@ export function LocalModelOffer({
           </motion.div>
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+/**
+ * "Change file…" beside an installed model in Settings → Components: picks another model file,
+ * checks it like setup does, and uses it where it is. Progress shows on the row's own bar.
+ */
+export function ChangeModelFile({
+  component: c,
+  onUsed,
+  disabled,
+}: {
+  component: Component;
+  onUsed: (checked: LocalModelCheck) => void;
+  disabled: boolean;
+}) {
+  const { checking, error, warning, pick } = useLocalModelUse(c.id as ModelComponentId, onUsed);
+  return (
+    <div className="change-file">
+      <button
+        className="btn"
+        disabled={disabled || !!checking}
+        title={disabled ? "Wait for the current download to finish" : "Use another model file on this PC"}
+        onClick={pick}
+      >
+        <FolderOpen size={14} />
+        {checking ? "Checking…" : "Change file…"}
+      </button>
+      {(error || warning) && !checking && (
+        <div className={error ? "inline-error" : "local-model-note"} data-tone={error ? "error" : "warn"}>
+          {error ?? warning}
+        </div>
+      )}
     </div>
   );
 }

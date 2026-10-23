@@ -99,10 +99,13 @@ impl Tier {
 pub const MIN_NVIDIA_DRIVER: f32 = 551.0;
 
 /// Whisper models Murmur can download, smallest last. See `components::speech_variant`.
+pub const SPEECH_LARGE: &str = "large-v3";
+pub const SPEECH_MEDIUM: &str = "medium";
 pub const SPEECH_TURBO: &str = "large-v3-turbo";
 pub const SPEECH_TURBO_Q5: &str = "large-v3-turbo-q5_0";
 pub const SPEECH_SMALL: &str = "small";
 pub const SPEECH_BASE: &str = "base";
+pub const SPEECH_TINY: &str = "tiny";
 
 /// Command/polish model sizes. See `components::command_variant`.
 pub const COMMAND_9B: &str = "9b";

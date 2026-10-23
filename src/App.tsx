@@ -336,7 +336,7 @@ export function App() {
                 </button>
               ))}
               <div className="sidebar-footer">
-                <span className="eyebrow">v0.1 · on-device</span>
+                <span className="eyebrow">v{__APP_VERSION__} · on-device</span>
               </div>
             </nav>
 

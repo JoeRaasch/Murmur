@@ -30,6 +30,7 @@ const COMMANDS: &[&str] = &[
     "choose_components_dir",
     "download_components",
     "set_component_variant",
+    "remove_component_variant",
     "find_local_models",
     "problem_details",
     "open_report",

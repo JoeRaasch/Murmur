@@ -27,6 +27,9 @@ pub struct Settings {
     /// Where polish runs: "local" (the command model on this PC) or "cloud".
     /// Empty in settings from before local polish; `upgrade` fills it in.
     pub polish_engine: String,
+    /// How much polish may change: "light" (punctuation, capitals and filler
+    /// words only) or "full" (also self-corrections, lists and tone).
+    pub polish_style: String,
     /// Only read, to move keys from older versions into the encrypted key
     /// store (see secrets.rs); never written back.
     #[serde(skip_serializing)]
@@ -83,6 +86,9 @@ pub struct Settings {
     pub command_model: String,
     /// Unload the command model after this many idle minutes; 0 keeps it loaded.
     pub command_idle_minutes: u32,
+    /// Unload the speech engine after this many idle minutes, to free
+    /// graphics memory; 0 keeps it loaded. It loads again when needed.
+    pub speech_idle_minutes: u32,
     /// ffmpeg.exe, for transcribing audio and video files (see import.rs).
     pub ffmpeg_path: String,
     /// Speech engine for meetings in English: "whisper" or "parakeet". Other
@@ -180,10 +186,11 @@ impl Default for Settings {
             polish_enabled: false,
             // Filled in by `upgrade`: local, unless older settings had cloud polish on.
             polish_engine: String::new(),
+            polish_style: "light".into(),
             anthropic_api_key: String::new(),
             cloud_provider: "claude".into(),
             polish_model: "claude-opus-5-5".into(),
-            openai_model: "gpt-5.5".into(),
+            openai_model: "gpt-6.1-sol".into(),
             gemini_model: "gemini-3.8-flash".into(),
             sounds: true,
             trailing_space: true,
@@ -215,6 +222,7 @@ impl Default for Settings {
             command_engine: "local".into(),
             command_model: String::new(),
             command_idle_minutes: 10,
+            speech_idle_minutes: 0,
             ffmpeg_path: String::new(),
             meeting_engine: "whisper".into(),
             meeting_context: String::new(),
@@ -363,6 +371,13 @@ impl Settings {
         }
         if self.dictation_engine != "parakeet" {
             self.dictation_engine = "whisper".into();
+        }
+        // GPT-5.5 was the default before OpenAI's GPT-6 models; whoever kept it moves on.
+        if self.openai_model == "gpt-5.5" {
+            self.openai_model = "gpt-6.1-sol".into();
+        }
+        if self.polish_style != "full" {
+            self.polish_style = "light".into();
         }
         // An ffmpeg the user already has (in a usual hand-install place) saves a download.
         if !Path::new(&self.ffmpeg_path).is_file() {

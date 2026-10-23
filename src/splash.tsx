@@ -126,7 +126,7 @@ function Splash() {
               )}
             </div>
 
-            <div className="footer">v0.1 · on-device</div>
+            <div className="footer">v{__APP_VERSION__} · on-device</div>
           </motion.div>
         )}
       </AnimatePresence>

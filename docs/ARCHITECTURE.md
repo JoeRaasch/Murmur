@@ -161,6 +161,8 @@ The splash and overlay windows have their own minimal capability files.
   the frontend, `npx tsc --noEmit -p .` for types. Add tests for any text-rule change;
   they've caught most bugs. A few tests are `#[ignore]`d because they need real
   recordings or downloaded models; each says which environment variables it reads.
+  `audio::tests::mic_start_timing` (`cargo test --lib mic_start_timing -- --ignored --nocapture`)
+  measures how fast the microphone starts.
 - **Drive the real UI:** start a **debug** build with
   `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223` (release builds remove
   every `WEBVIEW2_*` variable at startup, `lib.rs::drop_webview_overrides`, so CDP only works on

@@ -334,3 +334,64 @@ pub fn encode_wav(samples: &[f32]) -> Result<Vec<u8>> {
     }
     Ok(cursor.into_inner())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicU64;
+    use std::time::Instant;
+
+    /// How long the microphone takes to start, measured the way dictation opens it.
+    /// Run by hand: `cargo test --lib mic_start_timing -- --ignored --nocapture`.
+    /// The audio is thrown away.
+    #[test]
+    #[ignore]
+    fn mic_start_timing() {
+        let host = cpal::default_host();
+        let device = host.default_input_device().expect("no microphone");
+        println!("Microphone: {:?}", device.description().map(|d| d.name().to_string()));
+        println!("Format: {:?}", device.default_input_config().unwrap());
+        for round in 1..=6 {
+            let pressed = Instant::now();
+            // Microseconds after `pressed` of the first callback, the first non-zero
+            // sample and the first sample above a quiet-room level (0 = not yet).
+            let first = Arc::new([AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)]);
+            let seen = first.clone();
+            let config = device.default_input_config().unwrap();
+            let stream = build_capture(
+                &device,
+                config,
+                move |block| {
+                    let at = pressed.elapsed().as_micros() as u64;
+                    let mark = |i: usize| {
+                        let _ = seen[i].compare_exchange(0, at, Ordering::Relaxed, Ordering::Relaxed);
+                    };
+                    mark(0);
+                    if block.iter().any(|&s| s != 0.0) {
+                        mark(1);
+                    }
+                    if rms(block) > 0.006 {
+                        mark(2);
+                    }
+                },
+                |e| eprintln!("stream error: {e}"),
+            )
+            .unwrap();
+            let opened = pressed.elapsed();
+            std::thread::sleep(Duration::from_millis(1500));
+            drop(stream);
+            let ms = |i: usize| match first[i].load(Ordering::Relaxed) {
+                0 => "never".to_string(),
+                us => format!("{:.0} ms", us as f64 / 1000.0),
+            };
+            println!(
+                "Round {round}: stream open {:.0} ms, first audio {}, first non-silent sample {}, first sound above room level {}",
+                opened.as_secs_f64() * 1000.0,
+                ms(0),
+                ms(1),
+                ms(2)
+            );
+            std::thread::sleep(Duration::from_millis(if round == 3 { 5000 } else { 400 }));
+        }
+    }
+}

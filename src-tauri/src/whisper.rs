@@ -20,6 +20,8 @@ pub struct Whisper {
     lifecycle: Mutex<()>,
     /// What the server was started with (see `running_with`).
     running: Mutex<Option<(String, String, bool)>>,
+    /// When it last started or transcribed, for the idle unload.
+    last_used: Mutex<Instant>,
     client: Client,
 }
 
@@ -82,6 +84,7 @@ impl Whisper {
             base: Mutex::new(String::new()),
             lifecycle: Mutex::new(()),
             running: Mutex::new(None),
+            last_used: Mutex::new(Instant::now()),
             client: Client::builder()
                 .timeout(Duration::from_secs(120))
                 // Localhost only: never through the system proxy.
@@ -167,6 +170,7 @@ impl Whisper {
                     bail!("the speech engine loaded but couldn't transcribe: {e}");
                 }
                 *self.running.lock() = Some((server_exe.to_string(), model.to_string(), gpu));
+                *self.last_used.lock() = Instant::now();
                 progress(1.0, "Speech engine ready");
                 return Ok(());
             }
@@ -197,7 +201,13 @@ impl Whisper {
         }
     }
 
+    /// How long since it last started or transcribed.
+    pub fn idle_for(&self) -> Duration {
+        self.last_used.lock().elapsed()
+    }
+
     pub fn transcribe(&self, wav: Vec<u8>, language: &str, prompt: &str) -> Result<Heard> {
+        *self.last_used.lock() = Instant::now();
         let base = self.base.lock().clone();
         if base.is_empty() {
             bail!("Speech engine is not running");

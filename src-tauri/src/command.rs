@@ -225,7 +225,7 @@ fn process(app: &AppHandle, core: &Arc<Core>) -> Result<(store::Entry, bool)> {
             bail!("{MISSING_MODEL}");
         }
         if !Path::new(&s.llama_server).is_file() {
-            let message = "The local model engine isn't installed. Download \"Translator engine\" in Settings → Components";
+            let message = "The local model engine isn't installed. Download \"Language model engine\" in Settings → Components";
             notify(app, message);
             bail!("The local model engine isn't installed");
         }
@@ -249,6 +249,7 @@ fn process(app: &AppHandle, core: &Arc<Core>) -> Result<(store::Entry, bool)> {
 
     let wav = audio::encode_wav(&audio::resample_to_16k(&clip.samples, clip.rate))?;
     // The instruction is taken as heard: no replacements or spoken commands.
+    crate::wake_whisper(core)?;
     let heard = core.whisper.transcribe(wav, &s.language, &s.vocabulary_prompt())?;
     let instruction = whisper::tidy(&heard.text);
     if instruction.trim().is_empty() {

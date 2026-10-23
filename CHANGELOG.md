@@ -17,6 +17,48 @@ models.
 
 Nothing yet.
 
+## [0.2.0] (2026-10-23)
+
+### Speech models
+- Settings → Speech engine now has a speech model picker instead of the Whisper/Parakeet switch and
+  the size list. It shows Whisper in seven sizes (tiny, base, small, large-v3 turbo compact, medium,
+  large-v3 turbo and large-v3) and NVIDIA Parakeet (English only, runs on the processor). Each row
+  shows the download size and how much graphics memory it needs, whether it is on this PC or in use,
+  and a Download or Use button.
+- A size you no longer use can be moved to the Windows Recycle Bin from the same list. Murmur never
+  removes the size in use or a file you chose yourself, and Windows asks first if it would delete
+  the file for good.
+- A size that is already on the PC (in Murmur's models folder or next to the model in use) is
+  checked and used instead of being downloaded again.
+- **Free graphics memory**: unload the speech engine after 5, 15, 30 or 60 idle minutes. It loads
+  again the next time you dictate, use Command Mode, start a meeting, import a file or link, or run
+  Test speed. It never unloads in the middle of a dictation, meeting, import or download.
+- Settings → Components and Setup say what each part is used for.
+- Settings → Components: installed translation, notes and Command Mode models have a **Change file…**
+  button to use another model file on this PC (checked like setup does).
+- A local model that isn't in memory says "Loads when needed" instead of "Not loaded".
+- The "Translator engine" is now called "Language model engine", because it runs translation, meeting
+  notes, polish and Command Mode.
+
+### Polish
+- New **Light** style (the default): punctuation, capitals and um/uh only, every other word stays.
+  **Full** keeps the old behaviour: also self-corrections, lists and tone.
+- A safety check on cloud and local polish: if the result adds or drops too many words, Murmur types
+  what you said instead.
+
+### Cloud AI
+- Local/cloud switches (polish, Command Mode, translation, notes) say **Local** or **Cloud**, with the
+  chosen provider's logo; the line under each still names the provider.
+- Up-to-date model suggestions: Claude Fable 5.1 added; ChatGPT now offers GPT-6.1 Sol (the new
+  default; settings still on GPT-5.5 move to it), GPT-6 Astra and GPT-6 Luna; Gemini adds 3.5 Flash
+  Lite and 3.1 Pro (preview). With a key saved, the list still shows every model the key can use.
+- The provider picker shows logos for Claude and Gemini (ChatGPT gets a plain icon).
+- A note on Gemini: with a free key, Google may use what you send to improve its products and people
+  may review it. A paid (billing) key doesn't.
+
+### For developers
+- New test `audio::tests::mic_start_timing` (ignored by default) measures how fast the microphone starts.
+
 ## [0.1.1] (2026-10-22)
 
 The first public release.
@@ -55,5 +97,6 @@ The first public release.
 - **Report a problem** and **Suggest a feature** at the bottom of Help.
 - **Settings → Start fresh** erases everything and restarts into setup.
 
-[Unreleased]: https://github.com/JoeRaasch/Murmur/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/JoeRaasch/Murmur/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/JoeRaasch/Murmur/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/JoeRaasch/Murmur/releases/tag/v0.1.1

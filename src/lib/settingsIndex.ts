@@ -42,13 +42,21 @@ export const SETTINGS_SECTIONS = [
       {
         id: "polish",
         label: "Polish",
-        hint: "Removes filler words, applies your self-corrections and matches the tone of the app. Adds a moment on this PC, about a second in the cloud.",
+        hint: "Tidies what you said with an AI model: punctuation and filler words (Light), or also self-corrections and tone (Full). Adds a moment on this PC, about a second in the cloud.",
         keywords: "cleanup clean up filler um uh",
       },
       {
         id: "polish-engine",
         label: "Polish runs on",
         hint: "Local (Qwen 3.5 9B on your GPU, nothing leaves this PC) or the cloud model, which needs an API key.",
+        under: "dictation.polish",
+        when: "Shows when Polish is on",
+      },
+      {
+        id: "polish-style",
+        label: "How much polish changes",
+        hint: "Light: punctuation, capitals and um/uh only, every other word as you said it. Full: also self-corrections, lists and tone. If polish changes too much, Murmur types what you said instead.",
+        keywords: "cleanup light full reword mutate change words",
         under: "dictation.polish",
         when: "Shows when Polish is on",
       },
@@ -254,16 +262,16 @@ export const SETTINGS_SECTIONS = [
         keywords: "whisper restart engine",
       },
       {
-        id: "dictation-engine",
-        label: "Dictation engine",
-        hint: "Whisper (about 100 languages, uses your Dictionary) or Parakeet: fast English on the processor.",
-        keywords: "parakeet whisper english speed slow",
-      },
-      {
         id: "model",
         label: "Speech model",
-        hint: "Whisper's size: large-v3 turbo (best), turbo compact, small or base (lightest, for slow PCs).",
-        keywords: "whisper model size small base turbo accuracy",
+        hint: "Turns your voice into text. Whisper in seven sizes (about 100 languages) or NVIDIA Parakeet (English, fast on the processor), each with its download size and memory. Switch, download, or move sizes you don't use to the Recycle Bin.",
+        keywords: "whisper parakeet dictation engine english tiny base small medium turbo large accuracy vram graphics memory download delete remove recycle bin size",
+      },
+      {
+        id: "idle",
+        label: "Free graphics memory",
+        hint: "Unloads the speech model when you haven't used it for a while, for other programs on the graphics card. The next dictation then takes a second or two longer.",
+        keywords: "vram gpu memory unload idle sleep",
       },
       {
         id: "speed",
