@@ -15,7 +15,13 @@ models.
 
 ## [Unreleased]
 
-Nothing yet.
+- Cloud polish is quicker after the first dictation: Murmur keeps one connection to the cloud
+  model open instead of starting a new one every time.
+- The first translated dictation says "Loading translator…" in the pill while the translator
+  loads, instead of waiting without a word. If the translator was unloaded (for example after a
+  meeting), it starts loading as soon as you start talking.
+- Release builds: the GitHub actions they use are pinned to exact versions, they no longer reuse
+  an earlier build's cache, and the backend tests run before the installer is built.
 
 ## [0.2.1] (2026-10-23)
 

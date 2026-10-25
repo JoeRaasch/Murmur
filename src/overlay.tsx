@@ -100,11 +100,11 @@ function view(e: PhaseEvent): View | null {
       return { key: "proc", body: <Thinking /> };
     case "polishing":
       return {
-        key: "polish",
+        key: `polish-${e.message ?? ""}`,
         body: (
           <>
             <Sparkles size={14} className="sparkle" />
-            <span className="label shimmer">Polishing</span>
+            <span className="label shimmer">{e.message ?? "Polishing"}</span>
           </>
         ),
       };

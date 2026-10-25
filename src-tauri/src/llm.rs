@@ -84,6 +84,11 @@ impl LocalLlm {
         }
     }
 
+    /// True when `model` is loaded and answering, so `ensure` won't wait.
+    pub fn is_loaded(&self, model: &str) -> bool {
+        self.is_running() && *self.model.lock() == model
+    }
+
     /// Loads `model` (no-op if it's already loaded) and blocks until the
     /// server answers. `context` is the context window in tokens.
     pub fn ensure(&self, server: &str, model: &str, context: u32) -> Result<()> {

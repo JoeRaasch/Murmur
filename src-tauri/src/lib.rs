@@ -416,6 +416,12 @@ fn start_listening(app: &AppHandle, core: &Arc<Core>) {
             // Local polish: the model may have been unloaded while idle, so
             // load it while the user talks.
             command::warm(core);
+            // Same for the translator (stopped after a meeting, or it failed
+            // to load at startup).
+            let s = core.settings.lock().clone();
+            if s.translate && s.local_translation() && !core.translator.is_loaded(&s.translation_model) {
+                meeting::warm_translator(&core.deps(), false);
+            }
         }
         Err(e) => emit_phase(app, "error", Some(e.to_string()), None),
     }
@@ -485,11 +491,19 @@ fn process(app: &AppHandle, core: &Core) -> anyhow::Result<Option<store::Entry>>
     let cloud_polish = s.polish_enabled && !s.local_polish();
     let local_polish = s.polish_enabled && s.local_polish();
     if to_english && !cloud_polish && s.local_translation() {
-        emit_phase(app, "polishing", None, None);
+        // Loading TranslateGemma takes a few seconds: say so in the pill
+        // rather than wait silently.
+        let loading = !core.translator.is_loaded(&s.translation_model);
+        emit_phase(app, "polishing", loading.then(|| "Loading translator…".to_string()), None);
         let english = core
             .translator
             .ensure(&s.llama_server, &s.translation_model, meeting::TRANSLATOR_CONTEXT)
-            .and_then(|_| core.translator.translate(&s.translation_model, &raw, heard.language.as_deref()));
+            .and_then(|_| {
+                if loading {
+                    emit_phase(app, "polishing", None, None);
+                }
+                core.translator.translate(&s.translation_model, &raw, heard.language.as_deref())
+            });
         // If translation fails, type what was said rather than lose the dictation.
         match english {
             Ok(english) if !english.is_empty() => {

@@ -3,6 +3,7 @@
 //! API) or Gemini (Google generateContent) over raw HTTP; there are no
 //! official Rust SDKs. The provider and its model come from Settings.
 
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Result};
@@ -85,16 +86,29 @@ fn check_model(model: &str) -> Result<()> {
     Ok(())
 }
 
+/// One HTTP client for every cloud request, so each dictation reuses the
+/// open connection instead of paying for DNS, TCP and TLS again. Every request
+/// sets its own timeout (`RequestBuilder::timeout`, which also covers reading
+/// the reply).
+fn client() -> Result<&'static Client> {
+    static CLIENT: OnceLock<Client> = OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    // No redirects: the API key headers must never be sent on to another host.
+    let built = Client::builder().redirect(reqwest::redirect::Policy::none()).build()?;
+    Ok(CLIENT.get_or_init(|| built))
+}
+
 pub fn complete(settings: &Settings, req: Request) -> Result<String> {
     let key = api_key(settings)?;
     let model = model(settings);
     check_model(model)?;
-    // No redirects: the API key headers must never be sent on to another host.
-    let client = Client::builder().timeout(req.timeout).redirect(reqwest::redirect::Policy::none()).build()?;
+    let client = client()?;
     let text = match provider(settings) {
-        Provider::Claude => claude(&client, &key, model, req)?,
-        Provider::OpenAi => openai(&client, &key, model, req)?,
-        Provider::Gemini => gemini(&client, &key, model, req)?,
+        Provider::Claude => claude(client, &key, model, req)?,
+        Provider::OpenAi => openai(client, &key, model, req)?,
+        Provider::Gemini => gemini(client, &key, model, req)?,
     };
     Ok(text.trim().to_string())
 }
@@ -130,6 +144,7 @@ fn claude(client: &Client, key: &str, model: &str, req: Request) -> Result<Strin
     }
     let mut request = client
         .post("https://api.anthropic.com/v1/messages")
+        .timeout(req.timeout)
         .header("x-api-key", key)
         .header("anthropic-version", "2023-06-01")
         .json(&body);
@@ -167,7 +182,7 @@ fn openai(client: &Client, key: &str, model: &str, req: Request) -> Result<Strin
     if let Some(schema) = req.schema {
         body["text"] = json!({ "format": { "type": "json_schema", "name": "result", "schema": schema, "strict": true } });
     }
-    let value = send(client.post("https://api.openai.com/v1/responses").bearer_auth(key).json(&body), "OpenAI")?;
+    let value = send(client.post("https://api.openai.com/v1/responses").timeout(req.timeout).bearer_auth(key).json(&body), "OpenAI")?;
     if value["status"] == "incomplete" {
         bail!("ChatGPT's reply was cut off ({})", value["incomplete_details"]["reason"].as_str().unwrap_or("incomplete"));
     }
@@ -201,7 +216,7 @@ fn gemini(client: &Client, key: &str, model: &str, req: Request) -> Result<Strin
         "generationConfig": config,
     });
     let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent");
-    let value = send(client.post(url).header("x-goog-api-key", key).json(&body), "Gemini")?;
+    let value = send(client.post(url).timeout(req.timeout).header("x-goog-api-key", key).json(&body), "Gemini")?;
     if let Some(reason) = value["promptFeedback"]["blockReason"].as_str() {
         bail!("Gemini declined this request ({reason})");
     }
@@ -227,18 +242,20 @@ fn gemini(client: &Client, key: &str, model: &str, req: Request) -> Result<Strin
 /// model picker. Claude's short list is built into the UI.
 pub fn list_models(provider: Provider) -> Result<Vec<String>> {
     let key = secrets::get(provider.id()).ok_or_else(|| anyhow!("Add an API key for {} first", provider.name()))?;
-    let client = Client::builder().timeout(Duration::from_secs(15)).redirect(reqwest::redirect::Policy::none()).build()?;
+    let client = client()?;
+    const TIMEOUT: Duration = Duration::from_secs(15);
     let mut models: Vec<String> = match provider {
         Provider::Claude => {
             let request = client
                 .get("https://api.anthropic.com/v1/models?limit=100")
+                .timeout(TIMEOUT)
                 .header("x-api-key", &key)
                 .header("anthropic-version", "2023-06-01");
             let value = send(request, "Claude")?;
             value["data"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str().map(String::from)).collect()
         }
         Provider::OpenAi => {
-            let value = send(client.get("https://api.openai.com/v1/models").bearer_auth(&key), "OpenAI")?;
+            let value = send(client.get("https://api.openai.com/v1/models").timeout(TIMEOUT).bearer_auth(&key), "OpenAI")?;
             const NOT_TEXT: &[&str] = &["audio", "realtime", "image", "transcribe", "tts", "search", "embedding", "moderation", "codex"];
             let mut found: Vec<(i64, String)> = value["data"]
                 .as_array()
@@ -251,7 +268,7 @@ pub fn list_models(provider: Provider) -> Result<Vec<String>> {
             found.into_iter().map(|(_, id)| id).collect()
         }
         Provider::Gemini => {
-            let request = client.get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000").header("x-goog-api-key", &key);
+            let request = client.get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000").timeout(TIMEOUT).header("x-goog-api-key", &key);
             let value = send(request, "Gemini")?;
             const NOT_TEXT: &[&str] = &["embedding", "tts", "image", "live", "audio", "aqa", "veo", "imagen"];
             value["models"]
@@ -267,4 +284,40 @@ pub fn list_models(provider: Provider) -> Result<Vec<String>> {
     models.retain(|m| check_model(m).is_ok());
     models.dedup();
     Ok(models)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn one_client_is_shared() {
+        let a = client().unwrap() as *const Client;
+        let b = client().unwrap() as *const Client;
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn timeout_is_set_per_request() {
+        let request = client().unwrap().get("https://example.invalid/").timeout(Duration::from_secs(7)).build().unwrap();
+        assert_eq!(request.timeout(), Some(&Duration::from_secs(7)));
+    }
+
+    #[test]
+    fn shared_client_does_not_follow_redirects() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf);
+            let reply = "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            stream.write_all(reply.as_bytes()).unwrap();
+        });
+        let resp = client().unwrap().get(format!("http://{addr}/")).timeout(Duration::from_secs(5)).send().unwrap();
+        assert_eq!(resp.status().as_u16(), 302);
+        server.join().unwrap();
+    }
 }

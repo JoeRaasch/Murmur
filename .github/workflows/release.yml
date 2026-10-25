@@ -14,18 +14,23 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      # Third-party actions are pinned to full commit SHAs (the tag they
+      # matched is in the comment), so a moved tag can't change what a
+      # release build runs.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch
         with:
-          workspaces: src-tauri
+          toolchain: stable
+
+      # No Rust build cache here on purpose: a release is built from scratch,
+      # so nothing restored from an earlier run (any branch's) goes into the
+      # installer. The CI workflow keeps its cache.
 
       - name: Install npm packages
         run: npm ci
@@ -35,6 +40,10 @@ jobs:
 
       - name: Frontend tests
         run: npm test
+
+      - name: Backend tests
+        working-directory: src-tauri
+        run: cargo test --lib
 
       # The release build's own target folder isn't built yet, so stage from
       # the release profile. The Visual C++ runtime DLLs come from the runner's System32.
@@ -67,7 +76,7 @@ jobs:
           )
 
       - name: Build the installer and draft the release
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # The installer is unsigned for now. When code signing or the Tauri
