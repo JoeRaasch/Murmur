@@ -13,7 +13,7 @@ Every version, newest first. Download any of them from the
 Installing a new version over an old one keeps your settings, history, meetings and downloaded
 models.
 
-## [Unreleased]
+## [0.3.0] (2026-12-08)
 
 - Meetings can record a single app's sound. The new **Listen to** picker on Meetings has **All computer audio** (the default) or any app playing sound now, with a refresh button. Picking an app records only its sound, so a call app that plays to a headset that isn't the Windows default is heard too ("Murmur only hears me" fixed). A web browser records all its tabs. Murmur remembers the last app and picks it again when it plays; starting from the call prompt picks the call app. While recording, a chip shows what Murmur listens to for the other side, and if the app closes Murmur waits for it and reconnects by itself. Needs Windows 10 version 2004 or later.
 - Cloud polish is quicker after the first dictation: Murmur keeps one connection to the cloud
