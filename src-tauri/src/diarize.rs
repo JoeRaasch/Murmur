@@ -6,7 +6,9 @@
 //!   + the same embedding model + clustering) over the whole recording when the
 //!   meeting ends, which is more accurate.
 //!
-//! Everything runs on the CPU. `SpeakerTracker` is `Send` and `Sync`; use it from
+//! Everything runs on the CPU. The offline pass cuts a long recording (20 minutes
+//! or more) into pieces that run in parallel, then merges matching voices.
+//! `SpeakerTracker` is `Send` and `Sync`; use it from
 //! one thread at a time.
 
 use std::collections::HashMap;
@@ -47,6 +49,13 @@ const MAX_LIVE_SPEAKERS: usize = 8;
 /// Threads for embedding extraction (live) and the offline pass.
 const LIVE_THREADS: i32 = 1;
 const OFFLINE_THREADS: i32 = 4;
+/// Threads for each piece when the offline pass runs several pieces at once.
+const PIECE_THREADS: i32 = 2;
+/// The offline pass never cuts a piece shorter than this (10 minutes).
+const MIN_PIECE_SAMPLES: usize = 10 * 60 * SAMPLE_RATE as usize;
+/// The offline pass takes about this long per second of meeting audio (ms) on
+/// one piece: 311 s for a 78-minute call on a test PC.
+const SPEAKER_PASS_MS_PER_S: f64 = 66.0;
 /// Offline clustering threshold when the speaker count is unknown. Higher means
 /// fewer speakers.
 const CLUSTER_THRESHOLD: f32 = 0.8;
@@ -311,7 +320,8 @@ pub struct Turn {
 /// Offline pass over a whole recording.
 ///
 /// `num_speakers` fixes the speaker count when known; otherwise it is estimated.
-/// This takes several seconds per minute of audio, so call it off the UI thread.
+/// A long recording is cut into pieces that run at once (see `piece_count`).
+/// Expect a few seconds per minute of audio on one piece, so call it off the UI thread.
 pub fn diarize(
     models: &SpeakerModels,
     samples_16k: &[f32],
@@ -331,27 +341,10 @@ pub fn diarize_with_voices(
     if samples_16k.is_empty() {
         return Ok((Vec::new(), HashMap::new()));
     }
-    let config = OfflineSpeakerDiarizationConfig {
-        segmentation: OfflineSpeakerSegmentationModelConfig {
-            pyannote: OfflineSpeakerSegmentationPyannoteModelConfig {
-                model: Some(path_string(&models.segmentation)?),
-                ..Default::default()
-            },
-            num_threads: OFFLINE_THREADS,
-            debug: false,
-            provider: Some("cpu".into()),
-        },
-        embedding: embedding_config(models, OFFLINE_THREADS)?,
-        clustering: clustering(-1),
-        min_duration_on: MIN_DURATION_ON_S,
-        min_duration_off: MIN_DURATION_OFF_S,
-    };
-    let diarizer = OfflineSpeakerDiarization::create(&config)
-        .ok_or_else(|| anyhow!("could not load the speaker diarization models"))?;
-    if diarizer.sample_rate() != SAMPLE_RATE {
-        bail!("diarization expects {} Hz audio", diarizer.sample_rate());
-    }
+    let config = offline_config(models, OFFLINE_THREADS)?;
+    // Fixed speaker counts keep one piece and one diarizer, as before.
     let run = |num_clusters: i32| -> Result<Vec<Turn>> {
+        let diarizer = create_diarizer(&config)?;
         diarizer.set_config(&OfflineSpeakerDiarizationConfig {
             clustering: clustering(num_clusters),
             ..config.clone()
@@ -364,7 +357,37 @@ pub fn diarize_with_voices(
 
     match num_speakers {
         None => {
-            let turns = run(-1)?;
+            let pieces = piece_count(samples_16k.len(), available_cpus());
+            let turns = if pieces <= 1 {
+                run(-1)?
+            } else {
+                let piece_config = offline_config(models, PIECE_THREADS)?;
+                let len = samples_16k.len().div_ceil(pieces);
+                let offsets: Vec<i64> = (0..samples_16k.chunks(len).count())
+                    .map(|i| (i * len) as i64 * 1000 / SAMPLE_RATE as i64)
+                    .collect();
+                let parts: Vec<Result<Vec<Turn>>> = std::thread::scope(|scope| {
+                    let handles: Vec<_> = samples_16k
+                        .chunks(len)
+                        .map(|chunk| {
+                            let cfg = piece_config.clone();
+                            scope.spawn(move || -> Result<Vec<Turn>> {
+                                let diarizer = create_diarizer(&cfg)?;
+                                let result = diarizer
+                                    .process(chunk)
+                                    .ok_or_else(|| anyhow!("speaker diarization failed"))?;
+                                Ok(renumber(result.sort_by_start_time()))
+                            })
+                        })
+                        .collect();
+                    handles
+                        .into_iter()
+                        .map(|h| h.join().unwrap_or_else(|_| Err(anyhow!("speaker diarization failed"))))
+                        .collect()
+                });
+                let parts = parts.into_iter().collect::<Result<Vec<_>>>()?;
+                join_pieces(parts, &offsets)
+            };
             let extractor = SpeakerEmbeddingExtractor::create(&embedding_config(models, OFFLINE_THREADS)?)
                 .ok_or_else(|| anyhow!("could not load speaker model {}", models.embedding.display()))?;
             Ok(consolidate(turns, |from, to| embed_clip(&extractor, &samples_16k[from..to.min(samples_16k.len())])))
@@ -382,6 +405,71 @@ pub fn diarize_with_voices(
             }
         }
     }
+}
+
+fn offline_config(models: &SpeakerModels, threads: i32) -> Result<OfflineSpeakerDiarizationConfig> {
+    Ok(OfflineSpeakerDiarizationConfig {
+        segmentation: OfflineSpeakerSegmentationModelConfig {
+            pyannote: OfflineSpeakerSegmentationPyannoteModelConfig {
+                model: Some(path_string(&models.segmentation)?),
+                ..Default::default()
+            },
+            num_threads: threads,
+            debug: false,
+            provider: Some("cpu".into()),
+        },
+        embedding: embedding_config(models, threads)?,
+        clustering: clustering(-1),
+        min_duration_on: MIN_DURATION_ON_S,
+        min_duration_off: MIN_DURATION_OFF_S,
+    })
+}
+
+fn create_diarizer(config: &OfflineSpeakerDiarizationConfig) -> Result<OfflineSpeakerDiarization> {
+    let diarizer = OfflineSpeakerDiarization::create(config)
+        .ok_or_else(|| anyhow!("could not load the speaker diarization models"))?;
+    if diarizer.sample_rate() != SAMPLE_RATE {
+        bail!("diarization expects {} Hz audio", diarizer.sample_rate());
+    }
+    Ok(diarizer)
+}
+
+fn available_cpus() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get())
+}
+
+/// How many pieces the offline pass cuts a recording into. Each piece runs on
+/// its own threads (`PIECE_THREADS`), so use half the CPUs, and keep every
+/// piece at least `MIN_PIECE_SAMPLES` long so voices are heard often enough.
+pub fn piece_count(samples: usize, cpus: usize) -> usize {
+    (cpus / 2).min(samples / MIN_PIECE_SAMPLES).max(1)
+}
+
+/// Estimated time (ms) of the offline speaker pass over `seconds` of audio.
+pub fn pass_estimate_ms(seconds: f64) -> u64 {
+    let pieces = piece_count((seconds.max(0.0) * SAMPLE_RATE as f64) as usize, available_cpus());
+    // Pieces share memory bandwidth, so they don't scale fully: measured 3 pieces
+    // 2.2x, 6 pieces 3.2x, 12 pieces 3.6x faster, close to the square root.
+    (seconds * SPEAKER_PASS_MS_PER_S / (pieces as f64).sqrt()) as u64
+}
+
+/// Joins the turns of consecutive pieces. `offsets_ms` is each piece's start.
+/// Times are shifted, and each piece's speakers stay distinct from every other
+/// piece's (`consolidate` merges the ones that sound alike). Speakers come back
+/// numbered 1, 2, 3… by first appearance.
+fn join_pieces(pieces: Vec<Vec<Turn>>, offsets_ms: &[i64]) -> Vec<Turn> {
+    let mut all = Vec::new();
+    let mut base = 0;
+    for (turns, &offset) in pieces.into_iter().zip(offsets_ms) {
+        let top = turns.iter().map(|t| t.speaker).max().unwrap_or(0);
+        all.extend(turns.into_iter().map(|t| Turn {
+            start_ms: t.start_ms + offset,
+            end_ms: t.end_ms + offset,
+            speaker: t.speaker + base,
+        }));
+        base += top;
+    }
+    renumber_turns(all).0
 }
 
 fn embed_clip(extractor: &SpeakerEmbeddingExtractor, samples: &[f32]) -> Option<Vec<f32>> {
@@ -563,6 +651,25 @@ mod tests {
 
     fn turn(start_s: i64, end_s: i64, speaker: usize) -> Turn {
         Turn { start_ms: start_s * 1000, end_ms: end_s * 1000, speaker }
+    }
+
+    #[test]
+    fn piece_count_follows_length_and_cpus() {
+        let min = |m: usize| m * 60 * 16_000;
+        assert_eq!(piece_count(min(19), 32), 1);
+        assert_eq!(piece_count(min(60), 32), 6);
+        assert_eq!(piece_count(min(60), 4), 2);
+        assert_eq!(piece_count(min(60), 1), 1);
+        assert_eq!(piece_count(0, 16), 1);
+    }
+
+    #[test]
+    fn join_pieces_shifts_times_and_keeps_speakers_apart() {
+        let t = |s, e, speaker| Turn { start_ms: s, end_ms: e, speaker };
+        let joined = join_pieces(vec![vec![t(0, 1000, 1), t(1000, 2000, 2)], vec![t(0, 500, 1)]], &[0, 600_000]);
+        assert_eq!(joined[2].start_ms, 600_000);
+        assert_eq!(joined[2].end_ms, 600_500);
+        assert_eq!(joined.iter().map(|t| t.speaker).collect::<Vec<_>>(), vec![1, 2, 3]);
     }
 
     #[test]
