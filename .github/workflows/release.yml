@@ -45,15 +45,17 @@ jobs:
       - name: Frontend tests
         run: npm test
 
-      - name: Backend tests
-        working-directory: src-tauri
-        run: cargo test --lib
-
+      # Before the backend tests: tauri-build (run by cargo test too) refuses to
+      # build until the bundled DLLs are in src-tauri/native.
       # The release build's own target folder isn't built yet, so stage from
       # the release profile. The Visual C++ runtime DLLs come from the runner's System32.
       - name: Stage native DLLs
         shell: pwsh
         run: ./scripts/stage-native.ps1 -BuildProfile release
+
+      - name: Backend tests
+        working-directory: src-tauri
+        run: cargo test --lib
 
       # The release description starts with this version's section of CHANGELOG.md
       # ("## [0.2.1] (date)" up to the next "## ["). Edit the draft before publishing
