@@ -1,5 +1,6 @@
 #[cfg(test)]
 mod asr_bench;
+mod app_audio;
 mod audio;
 mod calendar;
 mod callwatch;
@@ -806,16 +807,26 @@ async fn start_meeting(
     core: State<'_, Arc<Core>>,
     title: Option<String>,
     fallback_title: Option<String>,
+    them_source: Option<String>,
 ) -> Result<meeting::MeetingStatus, String> {
     let core = core.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         wake_whisper(&core).map_err(|e| e.to_string())?;
-        let status = core.meetings.start(&core.deps(), title, fallback_title).map_err(|e| e.to_string())?;
+        let status = core.meetings.start(&core.deps(), title, fallback_title, them_source).map_err(|e| e.to_string())?;
         core.update_call_watch();
         Ok(status)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The Apps playing sound right now, for the "Listen to" picker. Empty on a
+/// Windows too old to record one App. Async: it reads the audio sessions.
+#[tauri::command]
+async fn list_audio_apps() -> Result<Vec<app_audio::AudioApp>, String> {
+    tauri::async_runtime::spawn_blocking(|| app_audio::list_apps().map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1692,6 +1703,7 @@ pub fn run() {
             splash_finished,
             log_error,
             start_meeting,
+            list_audio_apps,
             stop_meeting,
             get_meeting_status,
             list_meetings,

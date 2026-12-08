@@ -196,6 +196,12 @@ export interface MeetingStatus {
   notes: NotesPlan;
 }
 
+/** An app playing sound right now, offered by "Listen to". `key` is stable between runs (its program name, lower case). */
+export interface AudioApp {
+  key: string;
+  name: string;
+}
+
 export interface MeetingSummary {
   id: number;
   title: string;
@@ -495,7 +501,11 @@ export const api = {
   revealMain: () => invoke<void>("reveal_main"),
 
   /** Without a title the meeting is named after the calendar event on now, else `fallbackTitle`, else the time. */
-  startMeeting: (title?: string, fallbackTitle?: string) => invoke<MeetingStatus>("start_meeting", { title, fallbackTitle }),
+  /** `themSource` is an `AudioApp.key` to record Them from that app only; leave it out for All computer audio. */
+  startMeeting: (title?: string, fallbackTitle?: string, themSource?: string) =>
+    invoke<MeetingStatus>("start_meeting", { title, fallbackTitle, themSource }),
+  /** Apps playing sound right now, by friendly name (empty on a Windows too old to record one app). */
+  listAudioApps: () => invoke<AudioApp[]>("list_audio_apps"),
   stopMeeting: () => invoke<MeetingStatus>("stop_meeting"),
   getMeetingStatus: () => invoke<MeetingStatus>("get_meeting_status"),
   listMeetings: () => invoke<MeetingSummary[]>("list_meetings"),

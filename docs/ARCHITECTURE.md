@@ -75,6 +75,7 @@ scripts can drive the hotkey for end-to-end tests. Release builds always ignore 
 | `meeting.rs` | Meeting mode: capture, VAD, transcription queue, echo filter, drafts, translation, finisher (speakers + notes) |
 | `audio.rs`, `vad.rs`, `diarize.rs` | Capture/resample, Silero VAD, sherpa-onnx speaker tracking/diarization |
 | `voices.rs`, `store/voices.rs` | Remembered voices: voice prints learned from named lines, matching (live, speaker pass, imports), Settings commands |
+| `app_audio.rs` | Lists the Apps playing sound and records one as Them (Windows process loopback) |
 | `callwatch.rs` | Detects other apps using the mic (offer to transcribe) |
 | `components.rs` | First-run downloads; pinned SHA-256 per file; model sizes (`SPEECH_VARIANTS`, `COMMAND_VARIANTS`); resumable downloads (`.murmur-partial`); private install folders and protected ACLs |
 | `hardware.rs` | What the PC has (DXGI adapters and their memory, NVIDIA driver version, RAM, physical cores, ARM, AVX2, nvcuda.dll via `GetSystemDirectoryW`), its tier and what suits it (`tier`, `recommend`, `assess`; pure and unit-tested) |

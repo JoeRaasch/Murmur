@@ -29,7 +29,7 @@ use crate::settings::Settings;
 use crate::store::{MeetingLine, Store};
 use crate::whisper::{self, Whisper};
 use crate::voices::{self, is_auto_label};
-use crate::{audio, diarize, vad};
+use crate::{app_audio, audio, diarize, vad};
 
 const SR: usize = audio::TARGET_RATE as usize;
 /// Segments shorter than this are usually coughs or clicks.
@@ -249,7 +249,16 @@ impl Meetings {
 
     /// `title` is what the user typed; without one the meeting is named after
     /// the calendar event on now, else `fallback_title` ("Teams call"), else the time.
-    pub fn start(&self, deps: &Deps, title: Option<String>, fallback_title: Option<String>) -> Result<MeetingStatus> {
+    ///
+    /// `them_source` is the key of the App to record as Them (from `list_audio_apps`);
+    /// none means All computer audio.
+    pub fn start(
+        &self,
+        deps: &Deps,
+        title: Option<String>,
+        fallback_title: Option<String>,
+        them_source: Option<String>,
+    ) -> Result<MeetingStatus> {
         // Reserve the slot first, so two quick clicks can't start two meetings.
         {
             let mut status = self.status.lock();
@@ -265,7 +274,7 @@ impl Meetings {
             }
             status.state = "starting";
         }
-        let result = self.begin(deps, title, fallback_title);
+        let result = self.begin(deps, title, fallback_title, them_source);
         if result.is_err() {
             self.recording.store(false, Ordering::Relaxed);
             *self.status.lock() = MeetingStatus::idle(None);
@@ -273,10 +282,18 @@ impl Meetings {
         result
     }
 
-    fn begin(&self, deps: &Deps, title: Option<String>, fallback_title: Option<String>) -> Result<MeetingStatus> {
+    fn begin(
+        &self,
+        deps: &Deps,
+        title: Option<String>,
+        fallback_title: Option<String>,
+        them_source: Option<String>,
+    ) -> Result<MeetingStatus> {
         if !deps.whisper.is_running() {
             bail!("The speech engine is still starting");
         }
+        // Before anything is created, so a missing App leaves no half-made meeting.
+        let them = resolve_them_source(them_source.as_deref(), app_audio::list_apps)?;
         let s = deps.settings.lock().clone();
         let models = PathBuf::from(&s.sherpa_models);
         let vad_model = models.join(vad::MODEL_FILE);
@@ -330,7 +347,7 @@ impl Meetings {
             let (stop, levels) = (stop.clone(), levels.clone());
             std::thread::Builder::new()
                 .name("meeting-capture".into())
-                .spawn(move || capture(stop, levels, me_tx, them_tx, ready_tx))?
+                .spawn(move || capture(stop, levels, me_tx, them_tx, ready_tx, them))?
         };
         match ready_rx.recv_timeout(Duration::from_secs(5)) {
             Ok(Ok(())) => {}
@@ -609,12 +626,47 @@ fn default_title() -> String {
 
 // ---------- Capture ----------
 
+/// Where **Them** is recorded from (GLOSSARY.md).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ThemSource {
+    /// Whatever plays on the Windows default speakers (the cpal loopback).
+    AllComputerAudio,
+    /// One App, by its key, with the top-level process found at Start.
+    App { key: String, pid: u32 },
+}
+
+/// Turns the key the UI sent into a Them source. `apps` is only called when a
+/// key was sent. Fails with a sentence the user can act on.
+fn resolve_them_source(key: Option<&str>, apps: impl FnOnce() -> Result<Vec<app_audio::AudioApp>>) -> Result<ThemSource> {
+    let Some(key) = key.map(str::trim).filter(|k| !k.is_empty()) else {
+        return Ok(ThemSource::AllComputerAudio);
+    };
+    if !app_audio::supported() {
+        bail!("This version of Windows can't record a single app. Choose All computer audio instead");
+    }
+    let apps = apps()?;
+    match app_audio::find_app(&apps, key) {
+        Some(app) => Ok(ThemSource::App { key: app.key.clone(), pid: app.pid }),
+        None => bail!(
+            "That app isn't playing any sound right now. Start the call first, then press Refresh next to Listen to, or choose All computer audio"
+        ),
+    }
+}
+
+/// What is open for Them: the cpal loopback (with its keep-alive silent
+/// output) or one App's process loopback.
+enum ThemStream {
+    Speakers(#[allow(dead_code)] cpal::Stream, #[allow(dead_code)] Option<cpal::Stream>),
+    App(app_audio::AppCapture),
+}
+
 fn capture(
     stop: Arc<AtomicBool>,
     levels: Arc<[AtomicU32; 2]>,
     me_tx: Sender<Block>,
     them_tx: Sender<Block>,
     ready: Sender<Result<(), String>>,
+    them: ThemSource,
 ) {
     let host = cpal::default_host();
     let lost = Arc::new([AtomicBool::new(false), AtomicBool::new(false)]);
@@ -638,7 +690,7 @@ fn capture(
     // Loopback records whatever plays on the default output. WASAPI delivers
     // nothing while the device is silent, so a second stream plays silence to
     // keep the timeline continuous.
-    let open_loopback = || -> Result<(cpal::Stream, Option<cpal::Stream>)> {
+    let open_loopback = || -> Result<ThemStream> {
         let device = host.default_output_device().ok_or_else(|| anyhow!("No speakers or headphones found"))?;
         let config = device.default_output_config()?;
         let _ = them_tx.send(Block::Rate(config.sample_rate()));
@@ -660,7 +712,38 @@ fn capture(
             },
             move |e| on_stream_error(e, &lost[1]),
         )?;
-        Ok((stream, keep_alive))
+        Ok(ThemStream::Speakers(stream, keep_alive))
+    };
+
+    // One App: found again by key on every open, so a reopen after the App
+    // restarted targets its new process.
+    let open_app = |key: &str, first_pid: Option<u32>| -> Result<ThemStream> {
+        let pid = match first_pid {
+            Some(pid) => pid,
+            None => {
+                let apps = app_audio::list_apps()?;
+                app_audio::find_app(&apps, key)
+                    .map(|a| a.pid)
+                    .ok_or_else(|| anyhow!("That app isn't playing any sound right now"))?
+            }
+        };
+        let _ = them_tx.send(Block::Rate(app_audio::RATE));
+        let (tx, levels) = (them_tx.clone(), levels.clone());
+        let capture = app_audio::AppCapture::start(pid, move |b| {
+            levels[1].store(audio::rms(b).to_bits(), Ordering::Relaxed);
+            let _ = tx.send(Block::Samples(b.to_vec()));
+        })?;
+        Ok(ThemStream::App(capture))
+    };
+    let mut first_pid = match &them {
+        ThemSource::App { pid, .. } => Some(*pid),
+        ThemSource::AllComputerAudio => None,
+    };
+    let mut open_them = || -> Result<ThemStream> {
+        match &them {
+            ThemSource::AllComputerAudio => open_loopback(),
+            ThemSource::App { key, .. } => open_app(key, first_pid.take()),
+        }
     };
 
     let mut mic = match open_mic() {
@@ -670,10 +753,13 @@ fn capture(
             return;
         }
     };
-    let mut loopback = match open_loopback() {
+    let mut loopback = match open_them() {
         Ok(s) => Some(s),
         Err(e) => {
-            let _ = ready.send(Err(format!("Computer audio: {e}")));
+            let _ = ready.send(Err(match &them {
+                ThemSource::AllComputerAudio => format!("Computer audio: {e}"),
+                ThemSource::App { .. } => e.to_string(),
+            }));
             return;
         }
     };
@@ -690,13 +776,16 @@ fn capture(
         if lost[1].swap(false, Ordering::Relaxed) {
             drop(loopback.take());
         }
+        if matches!(&loopback, Some(ThemStream::App(app)) if app.is_lost()) {
+            drop(loopback.take());
+        }
         if (mic.is_none() || loopback.is_none()) && Instant::now() >= next_retry {
             next_retry = Instant::now() + Duration::from_secs(1);
             if mic.is_none() {
                 mic = open_mic().map_err(|e| eprintln!("reopening mic: {e}")).ok();
             }
             if loopback.is_none() {
-                loopback = open_loopback().map_err(|e| eprintln!("reopening loopback: {e}")).ok();
+                loopback = open_them().map_err(|e| eprintln!("reopening loopback: {e}")).ok();
             }
         }
     }
@@ -1835,6 +1924,27 @@ pub fn write_notes(deps: &Deps, id: i64, cancelled: &AtomicBool, cloud_this_once
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn them_source_defaults_to_all_computer_audio() {
+        let never = || -> Result<Vec<app_audio::AudioApp>> { panic!("the App list isn't needed") };
+        assert_eq!(resolve_them_source(None, never).unwrap(), ThemSource::AllComputerAudio);
+        assert_eq!(resolve_them_source(Some("  "), never).unwrap(), ThemSource::AllComputerAudio);
+    }
+
+    #[test]
+    fn them_source_app_is_found_by_key_or_refused_in_plain_words() {
+        if !app_audio::supported() {
+            return;
+        }
+        let apps = || Ok(vec![app_audio::AudioApp { key: "ms-teams".into(), name: "Microsoft Teams".into(), pid: 42 }]);
+        assert_eq!(
+            resolve_them_source(Some("ms-teams"), apps).unwrap(),
+            ThemSource::App { key: "ms-teams".into(), pid: 42 }
+        );
+        let err = resolve_them_source(Some("zoom"), apps).unwrap_err().to_string();
+        assert!(err.contains("isn't playing any sound") && err.contains("All computer audio"), "{err}");
+    }
+
     use super::*;
 
     #[test]

@@ -60,11 +60,17 @@ interface CallDetected {
 }
 ```
 
+```ts
+/** An App playing sound right now. `key` is the top-level program's name, lower case (`"ms-teams"`); it survives restarts. */
+interface AudioApp { key: string; name: string }
+```
+
 ## Commands (`invoke`)
 
 | Command | Args | Returns |
 |---|---|---|
-| `start_meeting` | `{ title?: string }` | `MeetingStatus` |
+| `start_meeting` | `{ title?: string, themSource?: string }` | `MeetingStatus`. `themSource` is an `AudioApp.key`: Them is recorded from that App only (Windows process loopback, its helper programs included). Absent, null or empty = All computer audio. Fails with a plain sentence when the App isn't playing sound at Start, or Windows is older than 10 version 2004 |
+| `list_audio_apps` | — | `AudioApp[]`: Apps with an active sound session on any active output device, by friendly name, sorted by name. Helpers are grouped under one App; Murmur and Windows processes are left out. Empty on a Windows too old to record one App |
 | `stop_meeting` | — | `MeetingStatus` (state `finishing`; `idle` follows via event) |
 | `get_meeting_status` | — | `MeetingStatus` |
 | `list_meetings` | — | `MeetingSummary[]` newest first |
@@ -420,7 +426,7 @@ interface RememberedVoice {
 | `set_calendar_link` | `{ link: string }` | `CalendarStatus`. Reads the calendar first and only saves when that works; rejects with a plain message otherwise. `""` removes the link and forgets the events. `webcal://` → https, Outlook's `…/calendar.html` link → `…/calendar.ics`; `http://` refused |
 | `refresh_calendar` | — | `CalendarStatus` after reading it again (keeps the last good events on failure) |
 | `get_meeting_attendees` | `{ id: number }` | `string[]`: invited names of the event the meeting was recorded for (empty without one) |
-| `start_meeting` | `{ title?: string, fallbackTitle?: string }` | as before. Title order: typed title → calendar subject → `fallbackTitle` (the call banner passes "Teams call") → "Meeting · <time>" |
+| `start_meeting` | `{ title?: string, fallbackTitle?: string, themSource?: string }` | as before. Title order: typed title → calendar subject → `fallbackTitle` (the call banner passes "Teams call") → "Meeting · <time>" |
 
 | Event | Payload | When |
 |---|---|---|

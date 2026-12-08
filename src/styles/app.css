@@ -3684,6 +3684,28 @@ mark.hl {
   margin-top: 10px;
 }
 
+/* "Listen to": which sound is recorded as Them, under the topic. */
+.listen-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.listen-icon {
+  flex: none;
+  color: var(--text-3);
+}
+
+.listen-row select {
+  flex: 1;
+  min-width: 0;
+  max-width: 320px;
+}
+
 /* ---------- Calendar link ---------- */
 
 .calendar-linked {

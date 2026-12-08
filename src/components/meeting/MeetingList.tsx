@@ -6,12 +6,14 @@ import {
   ListChecks,
   MessageCircleQuestion,
   NotebookText,
+  RefreshCw,
   ShieldCheck,
   Trash2,
   Users,
+  Volume2,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, events, type MeetingSummary, type Settings } from "../../lib/api";
+import { api, events, type AudioApp, type MeetingSummary, type Settings } from "../../lib/api";
 import { cloudName } from "../../lib/cloud";
 import type { MeetingFocus } from "../../lib/library";
 import { duration, LANGUAGE_NAMES, meetingDate } from "../../lib/meeting";
@@ -163,7 +165,8 @@ export function MeetingList({
   onSettings: (next: Settings) => void;
   starting: boolean;
   error: string | null;
-  onStart: (title: string) => void;
+  /** `themSource` is the chosen app's key; left out, Them is All computer audio. */
+  onStart: (title: string, themSource?: string) => void;
   onOpen: (id: number, focus?: MeetingFocus) => void;
   /** Shown under the start card (transcribing a file). */
   extra?: ReactNode;
@@ -175,6 +178,20 @@ export function MeetingList({
   const [title, setTitle] = useState("");
   const [calendar] = useCalendar();
   const searchBox = useRef<HTMLInputElement>(null);
+  const [apps, setApps] = useState<AudioApp[]>([]);
+  const [listenTo, setListenTo] = useState<AudioApp | null>(null);
+  const [loadingApps, setLoadingApps] = useState(false);
+
+  // Apps playing sound right now: read on arrival, on opening the picker and on Refresh.
+  const refreshApps = () => {
+    setLoadingApps(true);
+    api
+      .listAudioApps()
+      .then(setApps)
+      .catch(() => setApps([]))
+      .finally(() => setLoadingApps(false));
+  };
+  useEffect(refreshApps, []);
 
   // Ctrl+F searches all meetings.
   useEffect(() => {
@@ -200,7 +217,7 @@ export function MeetingList({
   const mine = settings.myMeetingLanguage && settings.myMeetingLanguage !== settings.meetingLanguage
     ? LANGUAGE_NAMES[settings.myMeetingLanguage] ?? settings.myMeetingLanguage
     : null;
-  const start = () => onStart(title.trim());
+  const start = () => onStart(title.trim(), listenTo?.key);
 
   return (
     <div className="page-inner">
@@ -236,6 +253,37 @@ export function MeetingList({
           onChange={(e) => onSettings({ ...settings, meetingContext: e.target.value })}
           onKeyDown={(e) => e.key === "Enter" && !starting && start()}
         />
+        <div className="listen-row">
+          <Volume2 size={15} className="listen-icon" aria-hidden />
+          <label htmlFor="listen-to">Listen to</label>
+          <select
+            id="listen-to"
+            className="input"
+            value={listenTo?.key ?? ""}
+            title="Which sound is recorded as the other people. An app is heard whichever speakers or headset it plays to."
+            onFocus={refreshApps}
+            onChange={(e) => setListenTo(apps.find((a) => a.key === e.target.value) ?? null)}
+          >
+            <option value="">All computer audio</option>
+            {/* An app that stopped playing stays chosen until the user picks something else. */}
+            {listenTo && !apps.some((a) => a.key === listenTo.key) && <option value={listenTo.key}>{listenTo.name}</option>}
+            {apps.map((a) => (
+              <option key={a.key} value={a.key}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+          <button
+            className="icon-btn"
+            type="button"
+            aria-label="Refresh the list of apps"
+            title="Refresh the list of apps playing sound"
+            onClick={refreshApps}
+            disabled={loadingApps}
+          >
+            <RefreshCw size={15} />
+          </button>
+        </div>
         <div className="hero-hint">
           <span>
             <b>Mic</b> and <b>computer audio</b>

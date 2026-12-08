@@ -14,6 +14,7 @@ const COMMANDS: &[&str] = &[
     "splash_finished",
     "log_error",
     "start_meeting",
+    "list_audio_apps",
     "stop_meeting",
     "get_meeting_status",
     "list_meetings",
