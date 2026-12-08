@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowDown, MessageCircleQuestion, Square } from "lucide-react";
+import { ArrowDown, Hourglass, MessageCircleQuestion, Square, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { LocalModelStatus, MeetingDraft, MeetingLine, MeetingStatus } from "../../lib/api";
 import type { TranscriptActions, UndoOffer } from "../../lib/meeting";
@@ -101,6 +101,19 @@ function TranslatorStatus({ status }: { status: LocalModelStatus | null }) {
   );
 }
 
+/** What Them is listening to, or that Murmur is waiting for the app to play again. */
+function ListeningChip({ listeningTo }: { listeningTo: MeetingStatus["listeningTo"] }) {
+  if (!listeningTo) return null;
+  const { name, waiting } = listeningTo;
+  const Icon = waiting ? Hourglass : Volume2;
+  return (
+    <span className="chip listen-chip" data-waiting={waiting} role="status" title={waiting ? `Waiting for ${name}` : name}>
+      <Icon size={14} />
+      <span className="listen-chip-text">{waiting ? `Waiting for ${name}…` : name}</span>
+    </span>
+  );
+}
+
 export function LiveMeeting({
   status,
   lines,
@@ -147,6 +160,7 @@ export function LiveMeeting({
             <Elapsed since={status.startedAt} />
           </div>
           <LevelMeters />
+          <ListeningChip listeningTo={status.listeningTo} />
           <span style={{ flex: 1 }} />
           <button className="btn" onClick={() => setRecapOpen(true)} disabled={lines.length === 0}>
             <MessageCircleQuestion size={16} /> What did I miss?

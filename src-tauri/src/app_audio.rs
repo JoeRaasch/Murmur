@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, bail, Result};
 use serde::Serialize;
 use windows::core::{implement, Interface, HRESULT, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Media::Audio::{
     eRender, ActivateAudioInterfaceAsync, AudioSessionStateActive, IActivateAudioInterfaceAsyncOperation,
     IActivateAudioInterfaceCompletionHandler, IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient,
@@ -39,7 +39,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::Threading::{
-    CreateEventW, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_NAME_WIN32,
+    CreateEventW, GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
 };
 use windows::Win32::System::Variant::VT_BLOB;
@@ -109,10 +109,25 @@ pub struct ProcInfo {
     pub parent: u32,
     /// Executable name without the extension.
     pub stem: String,
+    /// When the process was created (Windows file time), if it could be read.
+    /// Windows reuses process ids, so a parent id only counts when that process
+    /// started before its child did.
+    pub created: Option<u64>,
 }
 
 fn is_system(stem: &str) -> bool {
     SYSTEM.contains(&stem.to_lowercase().as_str())
+}
+
+/// Whether `parent` can really be `child`'s parent: it was created first. A
+/// parent that has exited can have its id reused by an unrelated process, which
+/// is always newer than the child. When either time is unknown the link is
+/// trusted (the processes whose times can't be read are mostly system ones).
+fn is_older(parent: &ProcInfo, child: &ProcInfo) -> bool {
+    match (parent.created, child.created) {
+        (Some(p), Some(c)) => p < c,
+        _ => true,
+    }
 }
 
 /// Climbs from a process to the top-level process of its App: the last one
@@ -130,7 +145,9 @@ fn top_level(pid: u32, procs: &HashMap<u32, ProcInfo>, own_pid: u32) -> Option<u
             return None;
         }
         match procs.get(&info.parent) {
-            Some(parent) if !is_system(&parent.stem) && seen.insert(info.parent) => current = info.parent,
+            Some(parent) if !is_system(&parent.stem) && is_older(parent, info) && seen.insert(info.parent) => {
+                current = info.parent
+            }
             _ => return Some(current),
         }
     }
@@ -279,12 +296,26 @@ fn process_table() -> windows::core::Result<HashMap<u32, ProcInfo>> {
             let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
             let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
             let stem = std::path::Path::new(&name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or(name);
-            procs.insert(entry.th32ProcessID, ProcInfo { parent: entry.th32ParentProcessID, stem });
+            let created = created_time(entry.th32ProcessID);
+            procs.insert(entry.th32ProcessID, ProcInfo { parent: entry.th32ParentProcessID, stem, created });
             more = Process32NextW(snapshot, &mut entry).is_ok();
         }
         let _ = CloseHandle(snapshot);
     }
     Ok(procs)
+}
+
+/// When the process was created, as a Windows file time. None if Windows won't say.
+fn created_time(pid: u32) -> Option<u64> {
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let (mut created, mut exited, mut kernel, mut user) =
+            (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+        let ok = GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user);
+        let _ = CloseHandle(process);
+        ok.ok()?;
+        Some(((created.dwHighDateTime as u64) << 32) | created.dwLowDateTime as u64)
+    }
 }
 
 fn exe_path(pid: u32) -> Option<String> {
@@ -587,7 +618,14 @@ mod tests {
     const OWN: u32 = 1000;
 
     fn procs(list: &[(u32, u32, &str)]) -> HashMap<u32, ProcInfo> {
-        list.iter().map(|&(pid, parent, stem)| (pid, ProcInfo { parent, stem: stem.to_string() })).collect()
+        list.iter().map(|&(pid, parent, stem)| (pid, ProcInfo { parent, stem: stem.to_string(), created: None })).collect()
+    }
+
+    /// Like `procs`, with each process's creation time as the last item.
+    fn timed(list: &[(u32, u32, &str, u64)]) -> HashMap<u32, ProcInfo> {
+        list.iter()
+            .map(|&(pid, parent, stem, created)| (pid, ProcInfo { parent, stem: stem.to_string(), created: Some(created) }))
+            .collect()
     }
 
     fn no_description(_: u32) -> Option<String> {
@@ -649,6 +687,22 @@ mod tests {
         let apps = group_apps(&[300, 401], &table, OWN, no_description);
         let tops: Vec<_> = apps.iter().map(|a| a.pid).collect();
         assert_eq!(tops, vec![401, 300]);
+    }
+
+    #[test]
+    fn a_reused_parent_id_is_not_climbed_to() {
+        // 200 is the helper's recorded parent, but that process died and 200 now
+        // belongs to an unrelated program that started later.
+        let table = timed(&[(100, 4, "explorer", 10), (200, 100, "unrelated", 500), (300, 200, "vlc", 100)]);
+        let apps = group_apps(&[300], &table, OWN, no_description);
+        assert_eq!(apps.iter().map(|a| (a.key.as_str(), a.pid)).collect::<Vec<_>>(), vec![("vlc", 300)]);
+    }
+
+    #[test]
+    fn an_older_parent_is_still_climbed_to() {
+        let table = timed(&[(100, 4, "explorer", 10), (200, 100, "ms-teams", 50), (300, 200, "msedgewebview2", 100)]);
+        let apps = group_apps(&[300], &table, OWN, no_description);
+        assert_eq!(apps.iter().map(|a| (a.key.as_str(), a.pid)).collect::<Vec<_>>(), vec![("ms-teams", 200)]);
     }
 
     #[test]

@@ -22,6 +22,12 @@ interface MeetingStatus {
   title: string | null;
   error: string | null;
   notes: "local" | "cloud" | "none"; // how notes will be written; "none" = no API key and no notes model, so no notes step
+  listeningTo: ListeningTo | null;   // what Them records while state is "recording"; null otherwise
+}
+
+interface ListeningTo {
+  name: string;      // the App's friendly name, or "All computer audio"
+  waiting: boolean;  // the App closed or its stream was lost; Me keeps recording and Murmur retries every second, clearing this when the App plays again
 }
 
 interface MeetingSummary {
@@ -90,7 +96,7 @@ Errors are returned as rejected promises with a human-readable string.
 
 | Event | Payload | When |
 |---|---|---|
-| `meeting-status` | `MeetingStatus` | Any state change |
+| `meeting-status` | `MeetingStatus` | Any state change, and when `listeningTo.waiting` changes |
 | `meeting-line` | `MeetingLine` | A new transcribed line |
 | `meeting-line-update` | `{ id: number, text?: string, translation?: string, speaker?: string }` | Translation arrives, speaker relabelled or renamed |
 | `meeting-levels` | `{ me: number, them: number }` | ~15 fps while recording; RMS 0–1 |

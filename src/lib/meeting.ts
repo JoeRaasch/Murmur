@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, applyLineUpdate, events, type MeetingDraft, type MeetingLine, type MeetingStatus, type NotesProgress } from "./api";
 
-const IDLE: MeetingStatus = { state: "idle", meetingId: null, startedAt: null, title: null, error: null, notes: "none" };
+const IDLE: MeetingStatus = { state: "idle", meetingId: null, startedAt: null, title: null, error: null, notes: "none", listeningTo: null };
 
 /** Inserts a line in start-time order. The two streams finish lines independently, so they can arrive out of order. */
 function insertLine(lines: MeetingLine[], line: MeetingLine) {

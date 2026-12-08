@@ -68,12 +68,36 @@ pub struct MeetingStatus {
     /// How this meeting's notes will be written: "local", "cloud" or "none"
     /// (see `notes_plan`), so the wrap-up screen only shows steps that happen.
     pub notes: &'static str,
+    /// What Them is recorded from, while a meeting records. `waiting` is true
+    /// while an App has closed (or its stream was lost) and Murmur is trying to
+    /// reconnect; Me keeps recording meanwhile.
+    pub listening_to: Option<ListeningTo>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ListeningTo {
+    /// The App's friendly name, or "All computer audio".
+    pub name: String,
+    pub waiting: bool,
 }
 
 impl MeetingStatus {
     fn idle(error: Option<String>) -> Self {
-        Self { state: "idle", meeting_id: None, started_at: None, title: None, error, notes: "none" }
+        Self { state: "idle", meeting_id: None, started_at: None, title: None, error, notes: "none", listening_to: None }
     }
+}
+
+/// Sets Them's waiting flag on a recording meeting's status. Returns the new
+/// status to emit, or None when nothing changed (not recording, no App, same
+/// value). The caller emits it after this returns, with the lock released.
+fn update_waiting(status: &Mutex<MeetingStatus>, waiting: bool) -> Option<MeetingStatus> {
+    let mut current = status.lock();
+    if current.state != "recording" {
+        return None;
+    }
+    let listening = current.listening_to.as_mut().filter(|l| l.waiting != waiting)?;
+    listening.waiting = waiting;
+    Some(current.clone())
 }
 
 /// What the meeting threads need from the rest of the app.
@@ -153,7 +177,7 @@ struct Session {
 }
 
 pub struct Meetings {
-    status: Mutex<MeetingStatus>,
+    status: Arc<Mutex<MeetingStatus>>,
     session: Mutex<Option<Session>>,
     /// Id and start time of the meeting being recorded, for recaps.
     live: Mutex<Option<(i64, Instant)>>,
@@ -169,7 +193,7 @@ pub struct Meetings {
 impl Meetings {
     pub fn new() -> Self {
         Self {
-            status: Mutex::new(MeetingStatus::idle(None)),
+            status: Arc::new(Mutex::new(MeetingStatus::idle(None))),
             session: Mutex::new(None),
             live: Mutex::new(None),
             finishing: Mutex::new(Vec::new()),
@@ -343,11 +367,26 @@ impl Meetings {
         let (job_tx, job_rx) = channel::<Job>();
         let (ready_tx, ready_rx) = channel::<Result<(), String>>();
 
+        let listening_to = Some(ListeningTo {
+            name: match &them {
+                ThemSource::AllComputerAudio => "All computer audio".to_string(),
+                ThemSource::App { name, .. } => name.clone(),
+            },
+            waiting: false,
+        });
         let capture = {
             let (stop, levels) = (stop.clone(), levels.clone());
+            let (app, status) = (deps.app.clone(), self.status.clone());
+            // Runs on the capture thread. update_waiting has released the
+            // status lock before this emits.
+            let on_waiting = move |waiting: bool| {
+                if let Some(status) = update_waiting(&status, waiting) {
+                    let _ = app.emit("meeting-status", status);
+                }
+            };
             std::thread::Builder::new()
                 .name("meeting-capture".into())
-                .spawn(move || capture(stop, levels, me_tx, them_tx, ready_tx, them))?
+                .spawn(move || capture(stop, levels, me_tx, them_tx, ready_tx, them, on_waiting))?
         };
         match ready_rx.recv_timeout(Duration::from_secs(5)) {
             Ok(Ok(())) => {}
@@ -447,6 +486,7 @@ impl Meetings {
             title: Some(title),
             error: None,
             notes: notes_plan(&deps.settings.lock().clone()),
+            listening_to,
         };
         self.set_status(&deps.app, status.clone());
         Ok(status)
@@ -467,6 +507,7 @@ impl Meetings {
             title: Some(session.title.clone()),
             error: None,
             notes: notes_plan(&deps.settings.lock().clone()),
+            listening_to: None,
         };
         self.set_status(&deps.app, status.clone());
 
@@ -632,7 +673,7 @@ pub enum ThemSource {
     /// Whatever plays on the Windows default speakers (the cpal loopback).
     AllComputerAudio,
     /// One App, by its key, with the top-level process found at Start.
-    App { key: String, pid: u32 },
+    App { key: String, name: String, pid: u32 },
 }
 
 /// Chooses the Them source at Start.
@@ -654,7 +695,7 @@ fn resolve_them_source(
             return Ok(ThemSource::AllComputerAudio);
         }
         let found = apps().ok().and_then(|list| {
-            app_audio::find_app(&list, remembered).map(|a| ThemSource::App { key: a.key.clone(), pid: a.pid })
+            app_audio::find_app(&list, remembered).map(|a| ThemSource::App { key: a.key.clone(), name: a.name.clone(), pid: a.pid })
         });
         return Ok(found.unwrap_or(ThemSource::AllComputerAudio));
     };
@@ -667,7 +708,7 @@ fn resolve_them_source(
     }
     let apps = apps()?;
     match app_audio::find_app(&apps, key) {
-        Some(app) => Ok(ThemSource::App { key: app.key.clone(), pid: app.pid }),
+        Some(app) => Ok(ThemSource::App { key: app.key.clone(), name: app.name.clone(), pid: app.pid }),
         None => bail!(
             "That app isn't playing any sound right now. Start the call first, then press Refresh next to Listen to, or choose All computer audio"
         ),
@@ -688,6 +729,7 @@ fn capture(
     them_tx: Sender<Block>,
     ready: Sender<Result<(), String>>,
     them: ThemSource,
+    on_waiting: impl Fn(bool),
 ) {
     let host = cpal::default_host();
     let lost = Arc::new([AtomicBool::new(false), AtomicBool::new(false)]);
@@ -789,6 +831,8 @@ fn capture(
     // The default device changed or was unplugged: follow the new default. If
     // Windows hasn't switched yet the reopen fails, so keep retrying.
     let mut next_retry = Instant::now();
+    // An App's stream is gone and Murmur is looking for it again.
+    let mut waiting = false;
     while !stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(200));
         if lost[0].swap(false, Ordering::Relaxed) {
@@ -800,6 +844,11 @@ fn capture(
         if matches!(&loopback, Some(ThemStream::App(app)) if app.is_lost()) {
             drop(loopback.take());
         }
+        if matches!(them, ThemSource::App { .. }) && loopback.is_none() && !waiting {
+            waiting = true;
+            levels[1].store(0, Ordering::Relaxed);
+            on_waiting(true);
+        }
         if (mic.is_none() || loopback.is_none()) && Instant::now() >= next_retry {
             next_retry = Instant::now() + Duration::from_secs(1);
             if mic.is_none() {
@@ -808,6 +857,10 @@ fn capture(
             if loopback.is_none() {
                 loopback = open_them().map_err(|e| eprintln!("reopening loopback: {e}")).ok();
             }
+        }
+        if waiting && loopback.is_some() {
+            waiting = false;
+            on_waiting(false);
         }
     }
     levels.iter().for_each(|l| l.store(0, Ordering::Relaxed));
@@ -877,6 +930,19 @@ fn spawn_stream(
 /// After a device reopen, a gap longer than this is filled with silence so
 /// timestamps stay in step with the clock and with the other stream.
 const MAX_GAP: usize = SR * 3 / 10;
+
+/// How many samples of silence keep a stream's timeline in step with the
+/// meeting clock: the time that has passed minus what was written, or none
+/// when the difference is within `MAX_GAP`. Them sends nothing while its App is
+/// closed, so this fills the gap when it comes back.
+fn silence_to_fill(elapsed: Duration, written: usize) -> usize {
+    let expected = (elapsed.as_secs_f64() * SR as f64) as usize;
+    if expected > written + MAX_GAP {
+        expected - written
+    } else {
+        0
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 fn stream_loop(
@@ -954,19 +1020,29 @@ fn stream_loop(
         }
     };
 
+    // Set after a reopen: the first samples pad again, for the time the open took.
+    let mut catch_up = false;
     for block in rx {
+        // A reopened device: fill the time it was gone with silence, so lines
+        // after it carry the right times.
+        let fill = match &block {
+            Block::Rate(_) => !first_rate,
+            Block::Samples(_) => std::mem::take(&mut catch_up),
+        };
+        if fill {
+            let missing = silence_to_fill(started.elapsed(), written);
+            if missing > 0 {
+                let gap = vec![0.0f32; missing];
+                write(&gap, &mut wav);
+                vad.accept(&gap);
+                written += gap.len();
+                drain(&mut vad, &mut tracker);
+            }
+        }
         match block {
             Block::Rate(rate) => {
                 resampler = audio::Resampler::new(rate);
-                // A reopened device: fill the time it was gone with silence.
-                let expected = (started.elapsed().as_secs_f64() * SR as f64) as usize;
-                if !first_rate && expected > written + MAX_GAP {
-                    let gap = vec![0.0f32; expected - written];
-                    write(&gap, &mut wav);
-                    vad.accept(&gap);
-                    written += gap.len();
-                    drain(&mut vad, &mut tracker);
-                }
+                catch_up = !first_rate;
                 first_rate = false;
             }
             Block::Samples(samples) => {
@@ -1961,15 +2037,15 @@ mod tests {
             return;
         }
         let apps = || Ok(vec![app_audio::AudioApp { key: "brave".into(), name: "Brave Browser".into(), pid: 7 }]);
-        assert_eq!(resolve_them_source(None, "brave", apps).unwrap(), ThemSource::App { key: "brave".into(), pid: 7 });
-        assert_eq!(resolve_them_source(None, "Brave", apps).unwrap(), ThemSource::App { key: "brave".into(), pid: 7 });
+        assert_eq!(resolve_them_source(None, "brave", apps).unwrap(), ThemSource::App { key: "brave".into(), name: "Brave Browser".into(), pid: 7 });
+        assert_eq!(resolve_them_source(None, "Brave", apps).unwrap(), ThemSource::App { key: "brave".into(), name: "Brave Browser".into(), pid: 7 });
         // Not running: All computer audio, no error (the setting is the caller's and stays).
         assert_eq!(resolve_them_source(None, "ms-teams", apps).unwrap(), ThemSource::AllComputerAudio);
         // The list can't be read: same fallback.
         let broken = || -> Result<Vec<app_audio::AudioApp>> { bail!("no") };
         assert_eq!(resolve_them_source(None, "brave", broken).unwrap(), ThemSource::AllComputerAudio);
         // An explicit pick wins over the remembered one.
-        assert_eq!(resolve_them_source(Some("brave"), "ms-teams", apps).unwrap(), ThemSource::App { key: "brave".into(), pid: 7 });
+        assert_eq!(resolve_them_source(Some("brave"), "ms-teams", apps).unwrap(), ThemSource::App { key: "brave".into(), name: "Brave Browser".into(), pid: 7 });
     }
 
     #[test]
@@ -1980,7 +2056,7 @@ mod tests {
         let apps = || Ok(vec![app_audio::AudioApp { key: "ms-teams".into(), name: "Microsoft Teams".into(), pid: 42 }]);
         assert_eq!(
             resolve_them_source(Some("ms-teams"), "", apps).unwrap(),
-            ThemSource::App { key: "ms-teams".into(), pid: 42 }
+            ThemSource::App { key: "ms-teams".into(), name: "Microsoft Teams".into(), pid: 42 }
         );
         let err = resolve_them_source(Some("zoom"), "", apps).unwrap_err().to_string();
         assert!(err.contains("isn't playing any sound") && err.contains("All computer audio"), "{err}");
@@ -2091,5 +2167,56 @@ mod tests {
         assert_eq!(parts.iter().map(Vec::len).sum::<usize>(), 100);
         assert!(parts.iter().all(|p| !p.is_empty()));
         assert_eq!(split_transcript(&lines, 10_000, 20_000).len(), 1);
+    }
+
+    #[test]
+    fn silence_fills_the_time_an_app_was_gone() {
+        // 10 s on the clock, 4 s written: 6 s of silence.
+        assert_eq!(silence_to_fill(Duration::from_secs(10), 4 * SR), 6 * SR);
+    }
+
+    #[test]
+    fn small_differences_are_left_alone() {
+        assert_eq!(silence_to_fill(Duration::from_millis(4200), 4 * SR), 0);
+        assert_eq!(silence_to_fill(Duration::from_secs(3), 4 * SR), 0);
+    }
+
+    #[test]
+    fn gap_fill_is_exact_to_the_clock() {
+        // After filling, the stream is level with the clock, so a second call adds nothing.
+        let elapsed = Duration::from_millis(12_345);
+        let written = 2 * SR;
+        let filled = written + silence_to_fill(elapsed, written);
+        assert_eq!(silence_to_fill(elapsed, filled), 0);
+        assert_eq!(filled, (12.345 * SR as f64) as usize);
+    }
+
+    fn recording(listening_to: Option<ListeningTo>) -> Mutex<MeetingStatus> {
+        let mut status = MeetingStatus::idle(None);
+        status.state = "recording";
+        status.listening_to = listening_to;
+        Mutex::new(status)
+    }
+
+    fn teams(waiting: bool) -> Option<ListeningTo> {
+        Some(ListeningTo { name: "Microsoft Teams".into(), waiting })
+    }
+
+    #[test]
+    fn waiting_is_set_and_cleared_once_per_change() {
+        let status = recording(teams(false));
+        let set = update_waiting(&status, true).expect("changed");
+        assert_eq!(set.listening_to, teams(true));
+        assert_eq!(status.lock().listening_to, teams(true));
+        assert!(update_waiting(&status, true).is_none());
+        let cleared = update_waiting(&status, false).expect("changed");
+        assert_eq!(cleared.listening_to, teams(false));
+    }
+
+    #[test]
+    fn waiting_is_ignored_when_not_recording_or_no_app() {
+        let idle = Mutex::new(MeetingStatus::idle(None));
+        assert!(update_waiting(&idle, true).is_none());
+        assert!(update_waiting(&recording(None), true).is_none());
     }
 }
