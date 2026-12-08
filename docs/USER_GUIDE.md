@@ -217,7 +217,7 @@ The **Listen to** picker sets what Murmur records as the other side. **All compu
 
 The picker lists the apps playing sound right now. If your call app isn't listed, start the call and click the refresh button beside the picker. A web browser records all of its tabs.
 
-Murmur remembers the app you picked last time and picks it again if it's playing. If it isn't, it uses **All computer audio**. Starting a meeting from the call prompt picks the call app for you.
+Murmur remembers the app you picked last time and picks it again if it's playing. If it isn't, it uses **All computer audio**. Starting a meeting from the call prompt picks the call app for you, and remembers it too.
 
 While recording, a chip shows what Murmur listens to for the other side. If the app closes, the chip says **Waiting for [app]…** and Murmur reconnects by itself when the app plays sound again. Your mic keeps recording meanwhile.
 

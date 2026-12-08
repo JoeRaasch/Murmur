@@ -671,7 +671,7 @@ export function helpSections({ talk, pasteLast, cloud, command }: HelpContext): 
             p(
               <>
                 Murmur remembers the app you picked last time and picks it again if it's playing. If it isn't, it uses{" "}
-                <b>All computer audio</b>. Starting a meeting from the call prompt picks the call app for you.
+                <b>All computer audio</b>. Starting a meeting from the call prompt picks the call app for you, and remembers it too.
               </>,
             ),
             p(

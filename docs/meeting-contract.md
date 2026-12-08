@@ -418,7 +418,7 @@ by voice and the user hasn't corrected (the transcript marks them).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `meetingThemApp` | string | `""` | The App last chosen under Listen to (an `AudioApp.key`); empty = All computer audio. Saved when the user picks. Preselected next time if that App is playing sound, else All computer audio is used for that meeting and this value is kept |
+| `meetingThemApp` | string | `""` | The App last chosen under Listen to (an `AudioApp.key`); empty = All computer audio. Saved when the user picks, and when a meeting starts from the call prompt with a known App. Preselected next time if that App is playing sound, else All computer audio is used for that meeting and this value is kept |
 | `rememberVoices` | boolean | `true` | Learn voices and recognise them. Off: nothing is learned or recognised; existing prints stay until forgotten |
 
 ```ts
