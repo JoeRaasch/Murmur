@@ -318,7 +318,7 @@ impl Meetings {
         }
         // Before anything is created, so a missing App leaves no half-made meeting.
         let s = deps.settings.lock().clone();
-        let them = resolve_them_source(them_source.as_deref(), &s.meeting_them_app, app_audio::list_apps)?;
+        let them = resolve_them_source(them_source.as_deref(), &s.meeting_them_app, app_audio::find_now)?;
         let models = PathBuf::from(&s.sherpa_models);
         let vad_model = models.join(vad::MODEL_FILE);
         if !vad_model.exists() {
@@ -683,20 +683,20 @@ pub enum ThemSource {
 /// - Without one, the `remembered` key (the last pick, see settings) is used
 ///   if that App is playing sound now. Otherwise All computer audio, for this
 ///   meeting only: the setting is never cleared here.
-/// `apps` is only called when an App may be needed.
+/// `find(key, idle_ok)` looks the App up; with `idle_ok` an App that is running
+/// but not playing sound yet counts (an explicit pick, often made as a call
+/// starts). It is only called when an App may be needed.
 fn resolve_them_source(
     explicit: Option<&str>,
     remembered: &str,
-    apps: impl FnOnce() -> Result<Vec<app_audio::AudioApp>>,
+    find: impl FnOnce(&str, bool) -> Result<Option<app_audio::AudioApp>>,
 ) -> Result<ThemSource> {
     let Some(key) = explicit else {
         let remembered = remembered.trim();
         if remembered.is_empty() || !app_audio::supported() {
             return Ok(ThemSource::AllComputerAudio);
         }
-        let found = apps().ok().and_then(|list| {
-            app_audio::find_app(&list, remembered).map(|a| ThemSource::App { key: a.key.clone(), name: a.name.clone(), pid: a.pid })
-        });
+        let found = find(remembered, false).ok().flatten().map(ThemSource::from);
         return Ok(found.unwrap_or(ThemSource::AllComputerAudio));
     };
     let key = key.trim();
@@ -704,14 +704,17 @@ fn resolve_them_source(
         return Ok(ThemSource::AllComputerAudio);
     }
     if !app_audio::supported() {
-        bail!("This version of Windows can't record a single app. Choose All computer audio instead");
+        bail!("{}", app_audio::UNSUPPORTED_WINDOWS);
     }
-    let apps = apps()?;
-    match app_audio::find_app(&apps, key) {
-        Some(app) => Ok(ThemSource::App { key: app.key.clone(), name: app.name.clone(), pid: app.pid }),
-        None => bail!(
-            "That app isn't playing any sound right now. Start the call first, then press Refresh next to Listen to, or choose All computer audio"
-        ),
+    match find(key, true)? {
+        Some(app) => Ok(app.into()),
+        None => bail!("{}", app_audio::not_running_message(None)),
+    }
+}
+
+impl From<app_audio::AudioApp> for ThemSource {
+    fn from(app: app_audio::AudioApp) -> Self {
+        ThemSource::App { key: app.key, name: app.name, pid: app.pid }
     }
 }
 
@@ -728,7 +731,7 @@ fn capture(
     me_tx: Sender<Block>,
     them_tx: Sender<Block>,
     ready: Sender<Result<(), String>>,
-    them: ThemSource,
+    source: ThemSource,
     on_waiting: impl Fn(bool),
 ) {
     let host = cpal::default_host();
@@ -779,16 +782,14 @@ fn capture(
     };
 
     // One App: found again by key on every open, so a reopen after the App
-    // restarted targets its new process.
-    let open_app = |key: &str, first_pid: Option<u32>| -> Result<ThemStream> {
+    // restarted targets its new process. A running App that isn't playing sound
+    // yet is fine: process loopback doesn't need a sound session.
+    let open_app = |key: &str, name: &str, first_pid: Option<u32>| -> Result<ThemStream> {
         let pid = match first_pid {
             Some(pid) => pid,
-            None => {
-                let apps = app_audio::list_apps()?;
-                app_audio::find_app(&apps, key)
-                    .map(|a| a.pid)
-                    .ok_or_else(|| anyhow!("That app isn't playing any sound right now"))?
-            }
+            None => app_audio::find_now(key, true)?
+                .map(|a| a.pid)
+                .ok_or_else(|| anyhow!("{}", app_audio::not_running_message(Some(name))))?,
         };
         let _ = them_tx.send(Block::Rate(app_audio::RATE));
         let (tx, levels) = (them_tx.clone(), levels.clone());
@@ -798,14 +799,14 @@ fn capture(
         })?;
         Ok(ThemStream::App(capture))
     };
-    let mut first_pid = match &them {
+    let mut first_pid = match &source {
         ThemSource::App { pid, .. } => Some(*pid),
         ThemSource::AllComputerAudio => None,
     };
     let mut open_them = || -> Result<ThemStream> {
-        match &them {
+        match &source {
             ThemSource::AllComputerAudio => open_loopback(),
-            ThemSource::App { key, .. } => open_app(key, first_pid.take()),
+            ThemSource::App { key, name, .. } => open_app(key, name, first_pid.take()),
         }
     };
 
@@ -816,10 +817,10 @@ fn capture(
             return;
         }
     };
-    let mut loopback = match open_them() {
+    let mut them_stream = match open_them() {
         Ok(s) => Some(s),
         Err(e) => {
-            let _ = ready.send(Err(match &them {
+            let _ = ready.send(Err(match &source {
                 ThemSource::AllComputerAudio => format!("Computer audio: {e}"),
                 ThemSource::App { .. } => e.to_string(),
             }));
@@ -839,26 +840,26 @@ fn capture(
             drop(mic.take());
         }
         if lost[1].swap(false, Ordering::Relaxed) {
-            drop(loopback.take());
+            drop(them_stream.take());
         }
-        if matches!(&loopback, Some(ThemStream::App(app)) if app.is_lost()) {
-            drop(loopback.take());
+        if matches!(&them_stream, Some(ThemStream::App(app)) if app.is_lost()) {
+            drop(them_stream.take());
         }
-        if matches!(them, ThemSource::App { .. }) && loopback.is_none() && !waiting {
+        if matches!(source, ThemSource::App { .. }) && them_stream.is_none() && !waiting {
             waiting = true;
             levels[1].store(0, Ordering::Relaxed);
             on_waiting(true);
         }
-        if (mic.is_none() || loopback.is_none()) && Instant::now() >= next_retry {
+        if (mic.is_none() || them_stream.is_none()) && Instant::now() >= next_retry {
             next_retry = Instant::now() + Duration::from_secs(1);
             if mic.is_none() {
                 mic = open_mic().map_err(|e| eprintln!("reopening mic: {e}")).ok();
             }
-            if loopback.is_none() {
-                loopback = open_them().map_err(|e| eprintln!("reopening loopback: {e}")).ok();
+            if them_stream.is_none() {
+                them_stream = open_them().map_err(|e| eprintln!("reopening loopback: {e}")).ok();
             }
         }
-        if waiting && loopback.is_some() {
+        if waiting && them_stream.is_some() {
             waiting = false;
             on_waiting(false);
         }
@@ -927,22 +928,6 @@ fn spawn_stream(
     })?)
 }
 
-/// After a device reopen, a gap longer than this is filled with silence so
-/// timestamps stay in step with the clock and with the other stream.
-const MAX_GAP: usize = SR * 3 / 10;
-
-/// How many samples of silence keep a stream's timeline in step with the
-/// meeting clock: the time that has passed minus what was written, or none
-/// when the difference is within `MAX_GAP`. Them sends nothing while its App is
-/// closed, so this fills the gap when it comes back.
-fn silence_to_fill(elapsed: Duration, written: usize) -> usize {
-    let expected = (elapsed.as_secs_f64() * SR as f64) as usize;
-    if expected > written + MAX_GAP {
-        expected - written
-    } else {
-        0
-    }
-}
 
 #[allow(clippy::too_many_arguments)]
 fn stream_loop(
@@ -1030,7 +1015,9 @@ fn stream_loop(
             Block::Samples(_) => std::mem::take(&mut catch_up),
         };
         if fill {
-            let missing = silence_to_fill(started.elapsed(), written);
+            // A gap past the allowed size is filled so timestamps stay in step with
+            // the clock and with the other stream.
+            let missing = app_audio::silence_to_fill(started.elapsed(), written, SR as u32);
             if missing > 0 {
                 let gap = vec![0.0f32; missing];
                 write(&gap, &mut wav);
@@ -2021,9 +2008,24 @@ pub fn write_notes(deps: &Deps, id: i64, cancelled: &AtomicBool, cloud_this_once
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn brave() -> app_audio::AudioApp {
+        app_audio::AudioApp { key: "brave".into(), name: "Brave Browser".into(), pid: 7 }
+    }
+
+    fn brave_source() -> ThemSource {
+        ThemSource::App { key: "brave".into(), name: "Brave Browser".into(), pid: 7 }
+    }
+
+    /// A lookup that knows Brave. `idle` is whether it runs without playing sound.
+    fn lookup(idle: bool) -> impl Fn(&str, bool) -> Result<Option<app_audio::AudioApp>> {
+        move |key, idle_ok| Ok((key.trim().eq_ignore_ascii_case("brave") && (!idle || idle_ok)).then(brave))
+    }
+
     #[test]
     fn them_source_defaults_to_all_computer_audio() {
-        let never = || -> Result<Vec<app_audio::AudioApp>> { panic!("the App list isn't needed") };
+        let never = |_: &str, _: bool| -> Result<Option<app_audio::AudioApp>> { panic!("no lookup is needed") };
         assert_eq!(resolve_them_source(None, "", never).unwrap(), ThemSource::AllComputerAudio);
         assert_eq!(resolve_them_source(None, "  ", never).unwrap(), ThemSource::AllComputerAudio);
         // An explicit All computer audio beats a remembered App.
@@ -2036,33 +2038,35 @@ mod tests {
         if !app_audio::supported() {
             return;
         }
-        let apps = || Ok(vec![app_audio::AudioApp { key: "brave".into(), name: "Brave Browser".into(), pid: 7 }]);
-        assert_eq!(resolve_them_source(None, "brave", apps).unwrap(), ThemSource::App { key: "brave".into(), name: "Brave Browser".into(), pid: 7 });
-        assert_eq!(resolve_them_source(None, "Brave", apps).unwrap(), ThemSource::App { key: "brave".into(), name: "Brave Browser".into(), pid: 7 });
+        assert_eq!(resolve_them_source(None, "brave", lookup(false)).unwrap(), brave_source());
         // Not running: All computer audio, no error (the setting is the caller's and stays).
-        assert_eq!(resolve_them_source(None, "ms-teams", apps).unwrap(), ThemSource::AllComputerAudio);
-        // The list can't be read: same fallback.
-        let broken = || -> Result<Vec<app_audio::AudioApp>> { bail!("no") };
+        assert_eq!(resolve_them_source(None, "ms-teams", lookup(false)).unwrap(), ThemSource::AllComputerAudio);
+        // Running but not playing sound: not preselected.
+        assert_eq!(resolve_them_source(None, "brave", lookup(true)).unwrap(), ThemSource::AllComputerAudio);
+        // The lookup fails: same fallback.
+        let broken = |_: &str, _: bool| -> Result<Option<app_audio::AudioApp>> { bail!("no") };
         assert_eq!(resolve_them_source(None, "brave", broken).unwrap(), ThemSource::AllComputerAudio);
         // An explicit pick wins over the remembered one.
-        assert_eq!(resolve_them_source(Some("brave"), "ms-teams", apps).unwrap(), ThemSource::App { key: "brave".into(), name: "Brave Browser".into(), pid: 7 });
+        assert_eq!(resolve_them_source(Some("brave"), "ms-teams", lookup(false)).unwrap(), brave_source());
     }
 
     #[test]
-    fn them_source_app_is_found_by_key_or_refused_in_plain_words() {
+    fn explicit_app_may_be_running_without_playing_sound() {
         if !app_audio::supported() {
             return;
         }
-        let apps = || Ok(vec![app_audio::AudioApp { key: "ms-teams".into(), name: "Microsoft Teams".into(), pid: 42 }]);
-        assert_eq!(
-            resolve_them_source(Some("ms-teams"), "", apps).unwrap(),
-            ThemSource::App { key: "ms-teams".into(), name: "Microsoft Teams".into(), pid: 42 }
-        );
-        let err = resolve_them_source(Some("zoom"), "", apps).unwrap_err().to_string();
-        assert!(err.contains("isn't playing any sound") && err.contains("All computer audio"), "{err}");
+        assert_eq!(resolve_them_source(Some("brave"), "", lookup(true)).unwrap(), brave_source());
     }
 
-    use super::*;
+    #[test]
+    fn explicit_app_that_is_not_running_is_refused_in_plain_words() {
+        if !app_audio::supported() {
+            return;
+        }
+        let err = resolve_them_source(Some("zoom"), "", lookup(false)).unwrap_err().to_string();
+        assert_eq!(err, app_audio::not_running_message(None));
+        assert!(err.contains("isn't running") && err.contains("All computer audio"), "{err}");
+    }
 
     #[test]
     fn no_key_and_no_model_means_no_notes() {
@@ -2167,28 +2171,6 @@ mod tests {
         assert_eq!(parts.iter().map(Vec::len).sum::<usize>(), 100);
         assert!(parts.iter().all(|p| !p.is_empty()));
         assert_eq!(split_transcript(&lines, 10_000, 20_000).len(), 1);
-    }
-
-    #[test]
-    fn silence_fills_the_time_an_app_was_gone() {
-        // 10 s on the clock, 4 s written: 6 s of silence.
-        assert_eq!(silence_to_fill(Duration::from_secs(10), 4 * SR), 6 * SR);
-    }
-
-    #[test]
-    fn small_differences_are_left_alone() {
-        assert_eq!(silence_to_fill(Duration::from_millis(4200), 4 * SR), 0);
-        assert_eq!(silence_to_fill(Duration::from_secs(3), 4 * SR), 0);
-    }
-
-    #[test]
-    fn gap_fill_is_exact_to_the_clock() {
-        // After filling, the stream is level with the clock, so a second call adds nothing.
-        let elapsed = Duration::from_millis(12_345);
-        let written = 2 * SR;
-        let filled = written + silence_to_fill(elapsed, written);
-        assert_eq!(silence_to_fill(elapsed, filled), 0);
-        assert_eq!(filled, (12.345 * SR as f64) as usize);
     }
 
     fn recording(listening_to: Option<ListeningTo>) -> Mutex<MeetingStatus> {

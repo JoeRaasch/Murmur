@@ -152,6 +152,16 @@ The splash and overlay windows have their own minimal capability files.
 10. **Python in Git Bash:** `python - <<EOF` hangs (stdin); use `python -c "…" </dev/null`
     or a script file. `sed` with `\c` in replacement text writes control characters; use
     an editor for anything with backslashes.
+11. **Recording one App (process loopback, `app_audio.rs`).** What cost time to find out:
+    `GetMixFormat` isn't supported on this kind of stream, so we choose the format ourselves
+    (48 kHz, 32-bit float, stereo) and `Initialize` accepts it. Windows sends *no* packets while
+    the App is silent, so the pump pads the gap with silence (`silence_to_fill`, shared with the
+    meeting streams) or Them's timeline falls behind the clock. A parent process id can be reused
+    after the parent exits, so the climb to an App's top-level process only trusts a parent that
+    was created before its child (creation time from `GetProcessTimes`). And a browser's stream
+    holds *every* tab's sound, not just the call's; the picker says so. The activation parameters
+    handed to `ActivateAudioInterfaceAsync` live on the heap, owned by the completion handler, so
+    a late callback after our timeout never reads freed stack.
 
 ---
 

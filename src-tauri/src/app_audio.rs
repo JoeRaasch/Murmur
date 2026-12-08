@@ -14,8 +14,9 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::mem::ManuallyDrop;
 use std::sync::mpsc::{channel, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -49,17 +50,40 @@ const MIN_BUILD: u32 = 19041;
 
 /// Process loopback delivers the format we ask for. The meeting pipeline
 /// resamples to 16 kHz itself, so 48 kHz float stereo is fine.
-pub const RATE: u32 = 48_000;
+pub(crate) const RATE: u32 = 48_000;
 const CHANNELS: usize = 2;
 
-/// If this much sound is missing against the clock (the App is silent and
-/// Windows sends nothing), silence is sent so Them's timeline keeps pace.
-const MAX_GAP_FRAMES: u64 = RATE as u64 * 3 / 10;
+/// A stream that is this far (in milliseconds) behind the meeting clock gets
+/// silence to catch up: the App is quiet and Windows sends nothing, or the
+/// device was reopened.
+const MAX_GAP_MS: usize = 300;
+
+/// How many frames of silence keep a stream level with the clock: the time that
+/// has passed (`elapsed`, at `rate` frames a second) minus what was `written`,
+/// or none while the difference is within the allowed gap. Used for Them by the
+/// App capture below and by the meeting's stream workers.
+pub(crate) fn silence_to_fill(elapsed: Duration, written: usize, rate: u32) -> usize {
+    let expected = (elapsed.as_secs_f64() * rate as f64) as usize;
+    if expected > written + rate as usize * MAX_GAP_MS / 1000 {
+        expected - written
+    } else {
+        0
+    }
+}
+
+/// Sentences shown to the user, kept in one place.
+pub(crate) const UNSUPPORTED_WINDOWS: &str = "This version of Windows can't record a single app. Choose All computer audio instead";
+const NO_ANSWER: &str = "Windows didn't answer when Murmur tried to listen to that app";
+
+/// The error for an App that isn't running. `name` is its friendly name when known.
+pub(crate) fn not_running_message(name: Option<&str>) -> String {
+    format!("{} isn't running. Start the call first, or choose All computer audio.", name.unwrap_or("That app"))
+}
 
 /// Programs that are never offered as an App, and that the climb to an App's
 /// top-level process stops in front of: the Windows shell and services, and
 /// the terminals that launch programs. Lower-case executable stems.
-const SYSTEM: &[&str] = &[
+const NOT_APPS: &[&str] = &[
     "system",
     "system idle process",
     "registry",
@@ -92,31 +116,36 @@ const SYSTEM: &[&str] = &[
 
 /// An App that is playing sound, as the picker shows it.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
-pub struct AudioApp {
+pub(crate) struct AudioApp {
     /// The top-level executable stem, lower case (for example `ms-teams`).
     /// Stable between runs, unlike a process id.
-    pub key: String,
+    pub(crate) key: String,
     /// The friendly name (the file description), else the stem.
-    pub name: String,
+    pub(crate) name: String,
     /// The top-level process to record. Not sent to the UI.
     #[serde(skip)]
-    pub pid: u32,
+    pub(crate) pid: u32,
 }
 
 /// What the grouping needs to know about one running process.
 #[derive(Clone, Debug)]
-pub struct ProcInfo {
-    pub parent: u32,
+pub(crate) struct ProcInfo {
+    pub(crate) parent: u32,
     /// Executable name without the extension.
-    pub stem: String,
+    pub(crate) stem: String,
     /// When the process was created (Windows file time), if it could be read.
     /// Windows reuses process ids, so a parent id only counts when that process
     /// started before its child did.
-    pub created: Option<u64>,
+    pub(crate) created: Option<u64>,
+}
+
+/// The App key for a program: its executable stem, lower case.
+fn app_key(stem: &str) -> String {
+    stem.to_lowercase()
 }
 
 fn is_system(stem: &str) -> bool {
-    SYSTEM.contains(&stem.to_lowercase().as_str())
+    NOT_APPS.contains(&stem.to_lowercase().as_str())
 }
 
 /// Whether `parent` can really be `child`'s parent: it was created first. A
@@ -156,7 +185,7 @@ fn top_level(pid: u32, procs: &HashMap<u32, ProcInfo>, own_pid: u32) -> Option<u
 /// Turns the processes with an active sound session into the list of Apps:
 /// helpers are grouped under their top-level process, then by its executable
 /// stem. `describe` gives a process's file description (the friendly name).
-pub fn group_apps(
+pub(crate) fn group_apps(
     sessions: &[u32],
     procs: &HashMap<u32, ProcInfo>,
     own_pid: u32,
@@ -166,40 +195,74 @@ pub fn group_apps(
     let mut tops: HashMap<String, u32> = HashMap::new();
     for &pid in sessions {
         let Some(top) = top_level(pid, procs, own_pid) else { continue };
-        let key = procs[&top].stem.to_lowercase();
+        let key = app_key(&procs[&top].stem);
         let entry = tops.entry(key).or_insert(top);
         *entry = (*entry).min(top);
     }
     let mut apps: Vec<AudioApp> = tops
         .into_iter()
-        .map(|(key, pid)| {
-            let name = describe(pid)
-                .map(|d| d.trim().to_string())
-                .filter(|d| !d.is_empty())
-                .unwrap_or_else(|| procs[&pid].stem.clone());
-            AudioApp { key, name, pid }
-        })
+        .map(|(key, pid)| AudioApp { key, name: friendly_name(pid, procs, &describe), pid })
         .collect();
     apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.key.cmp(&b.key)));
     apps
 }
 
+/// A process's friendly name (its file description), else its executable stem.
+fn friendly_name(pid: u32, procs: &HashMap<u32, ProcInfo>, describe: &dyn Fn(u32) -> Option<String>) -> String {
+    describe(pid)
+        .map(|d| d.trim().to_string())
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| procs[&pid].stem.clone())
+}
+
 /// The App with this key, if it is in the list.
-pub fn find_app<'a>(apps: &'a [AudioApp], key: &str) -> Option<&'a AudioApp> {
-    let key = key.trim().to_lowercase();
+pub(crate) fn find_app<'a>(apps: &'a [AudioApp], key: &str) -> Option<&'a AudioApp> {
+    let key = app_key(key.trim());
     apps.iter().find(|a| a.key == key)
+}
+
+/// The top-level process of a running App, whether or not it is playing sound:
+/// process loopback doesn't need an active sound session, and a call app often
+/// isn't playing yet when the call starts. The lowest pid when several run.
+fn find_running(key: &str, procs: &HashMap<u32, ProcInfo>, own_pid: u32) -> Option<u32> {
+    let key = app_key(key.trim());
+    procs
+        .iter()
+        .filter(|&(&pid, info)| app_key(&info.stem) == key && top_level(pid, procs, own_pid) == Some(pid))
+        .map(|(&pid, _)| pid)
+        .min()
+}
+
+/// The App with this key: from the ones playing sound if it is there, else a
+/// running program with that key. None only when no such program runs.
+fn locate(
+    key: &str,
+    playing: &[AudioApp],
+    procs: &HashMap<u32, ProcInfo>,
+    own_pid: u32,
+    describe: impl Fn(u32) -> Option<String>,
+) -> Option<AudioApp> {
+    if let Some(app) = find_app(playing, key) {
+        return Some(app.clone());
+    }
+    let pid = find_running(key, procs, own_pid)?;
+    Some(AudioApp { key: app_key(key.trim()), name: friendly_name(pid, procs, &describe), pid })
 }
 
 /// The key of the App that owns this process, using the same climb to the
 /// top-level process as the App list. A browser's helper process gives the
 /// browser's key. None for system processes, Murmur and unknown processes.
-pub fn key_for_process(pid: u32, procs: &HashMap<u32, ProcInfo>, own_pid: u32) -> Option<String> {
+pub(crate) fn key_for_process(pid: u32, procs: &HashMap<u32, ProcInfo>, own_pid: u32) -> Option<String> {
     let top = top_level(pid, procs, own_pid)?;
-    Some(procs[&top].stem.to_lowercase())
+    Some(app_key(&procs[&top].stem))
 }
 
-/// [`key_for_process`] over the programs running now.
-pub fn key_for_pid(pid: u32) -> Option<String> {
+/// [`key_for_process`] over the programs running now. None on a Windows that
+/// can't record one App, so the call prompt then starts with All computer audio.
+pub(crate) fn key_for_pid(pid: u32) -> Option<String> {
+    if !supported() {
+        return None;
+    }
     let procs = process_table().ok()?;
     key_for_process(pid, &procs, std::process::id())
 }
@@ -207,16 +270,20 @@ pub fn key_for_pid(pid: u32) -> Option<String> {
 /// What `list_audio_apps` answers: whether this Windows can record one App
 /// (the UI hides the picker when not), and the Apps playing sound.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
-pub struct AppList {
-    pub supported: bool,
-    pub apps: Vec<AudioApp>,
+pub(crate) struct AppList {
+    pub(crate) supported: bool,
+    pub(crate) apps: Vec<AudioApp>,
 }
 
-/// True on Windows 10 version 2004 or later.
-pub fn supported() -> bool {
-    crate::report::reg_string("CurrentBuildNumber")
-        .and_then(|b| b.parse::<u32>().ok())
-        .is_some_and(|build| build >= MIN_BUILD)
+/// Whether a Windows build number (as the registry gives it) can record one App.
+fn build_supported(build: Option<&str>) -> bool {
+    build.and_then(|b| b.trim().parse::<u32>().ok()).is_some_and(|build| build >= MIN_BUILD)
+}
+
+/// True on Windows 10 version 2004 or later. Read once.
+pub(crate) fn supported() -> bool {
+    static SUPPORTED: OnceLock<bool> = OnceLock::new();
+    *SUPPORTED.get_or_init(|| build_supported(crate::report::reg_string("CurrentBuildNumber").as_deref()))
 }
 
 // ---------- Listing (Windows) ----------
@@ -239,22 +306,48 @@ impl Drop for Com {
 }
 
 /// The Apps playing sound right now plus whether this Windows can record one.
-pub fn list() -> Result<AppList> {
+pub(crate) fn list() -> Result<AppList> {
     Ok(AppList { supported: supported(), apps: list_apps()? })
 }
 
 /// The Apps playing sound right now, on any active output device. Empty on a
 /// Windows too old to record one App.
-pub fn list_apps() -> Result<Vec<AudioApp>> {
+pub(crate) fn list_apps() -> Result<Vec<AudioApp>> {
     if !supported() {
         return Ok(Vec::new());
     }
     let _com = Com::init();
+    playing_apps(&running_programs()?)
+}
+
+/// The App with this key right now. With `idle_ok`, a running App that isn't
+/// playing sound counts too (see [`locate`]); without it, only a playing one.
+/// None when it isn't found or this Windows can't record one App.
+pub(crate) fn find_now(key: &str, idle_ok: bool) -> Result<Option<AudioApp>> {
+    if !supported() {
+        return Ok(None);
+    }
+    let _com = Com::init();
+    let procs = running_programs()?;
+    let playing = playing_apps(&procs)?;
+    if !idle_ok {
+        return Ok(find_app(&playing, key).cloned());
+    }
+    Ok(locate(key, &playing, &procs, std::process::id(), describe_process))
+}
+
+fn running_programs() -> Result<HashMap<u32, ProcInfo>> {
+    process_table().map_err(|e| anyhow!("Couldn't read the list of running programs: {e}"))
+}
+
+fn describe_process(pid: u32) -> Option<String> {
+    exe_path(pid).and_then(|path| file_description(&path))
+}
+
+/// The Apps with a sound session now. COM must be initialised on this thread.
+fn playing_apps(procs: &HashMap<u32, ProcInfo>) -> Result<Vec<AudioApp>> {
     let sessions = render_session_pids().map_err(|e| anyhow!("Couldn't check which apps are playing sound: {e}"))?;
-    let procs = process_table().map_err(|e| anyhow!("Couldn't read the list of running programs: {e}"))?;
-    Ok(group_apps(&sessions, &procs, std::process::id(), |pid| {
-        exe_path(pid).and_then(|path| file_description(&path))
-    }))
+    Ok(group_apps(&sessions, procs, std::process::id(), describe_process))
 }
 
 /// Process ids with an active (not system-sounds) session on any active output device.
@@ -381,7 +474,7 @@ fn file_description(path: &str) -> Option<String> {
 /// Records one App's sound until dropped. The sink gets mono blocks at [`RATE`].
 /// `is_lost` turns true when the App's process ends or the stream stops working;
 /// the caller then drops this and opens a new one.
-pub struct AppCapture {
+pub(crate) struct AppCapture {
     stop: Arc<AtomicBool>,
     lost: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -390,9 +483,9 @@ pub struct AppCapture {
 impl AppCapture {
     /// Starts recording the App whose top-level process is `pid`, its helper
     /// programs included. Fails with a sentence the user can read.
-    pub fn start(pid: u32, sink: impl FnMut(&[f32]) + Send + 'static) -> Result<Self> {
+    pub(crate) fn start(pid: u32, sink: impl FnMut(&[f32]) + Send + 'static) -> Result<Self> {
         if !supported() {
-            bail!("This version of Windows can't record a single app. Choose All computer audio instead");
+            bail!("{UNSUPPORTED_WINDOWS}");
         }
         let stop = Arc::new(AtomicBool::new(false));
         let lost = Arc::new(AtomicBool::new(false));
@@ -419,14 +512,17 @@ impl AppCapture {
                 bail!("{e}")
             }
             Err(_) => {
-                // The thread exits by itself once the open returns and it sees the flag.
+                // Stop the thread and wait for it, so nothing keeps the sink after
+                // this returns. The wait is bounded: opening gives up on Windows
+                // after 5 seconds, and the pump checks the flag every 100 ms.
                 stop.store(true, Ordering::Relaxed);
-                bail!("Windows didn't answer when Murmur tried to listen to that app")
+                let _ = thread.join();
+                bail!("{NO_ANSWER}")
             }
         }
     }
 
-    pub fn is_lost(&self) -> bool {
+    pub(crate) fn is_lost(&self) -> bool {
         self.lost.load(Ordering::Relaxed)
     }
 }
@@ -440,27 +536,67 @@ impl Drop for AppCapture {
     }
 }
 
-/// Wakes the thread that asked for the audio interface once Windows has made it.
+/// What Windows reads while it makes the audio interface: the activation
+/// parameters and the PROPVARIANT that points at them. Both live on the heap and
+/// belong to [`Activated`], which Windows keeps alive until it has finished with
+/// the call, so a callback that comes after we gave up waiting never reads freed
+/// memory.
+struct ActivationRequest {
+    _params: Box<AUDIOCLIENT_ACTIVATION_PARAMS>,
+    /// Never cleared: it would free the blob, which isn't ours to free.
+    variant: ManuallyDrop<PROPVARIANT>,
+}
+
+impl ActivationRequest {
+    fn new(pid: u32) -> Box<Self> {
+        let mut params = Box::new(AUDIOCLIENT_ACTIVATION_PARAMS::default());
+        params.ActivationType = AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;
+        params.Anonymous.ProcessLoopbackParams = AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
+            TargetProcessId: pid,
+            ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+        };
+        let mut variant = ManuallyDrop::new(PROPVARIANT::default());
+        unsafe {
+            let inner = &mut *variant.Anonymous.Anonymous;
+            inner.vt = VT_BLOB;
+            inner.Anonymous.blob = BLOB {
+                cbSize: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
+                pBlobData: (&mut *params as *mut AUDIOCLIENT_ACTIVATION_PARAMS).cast(),
+            };
+        }
+        Box::new(Self { _params: params, variant })
+    }
+
+    fn variant(&self) -> *const PROPVARIANT {
+        &*self.variant
+    }
+}
+
+/// Wakes the thread that asked for the audio interface once Windows has made
+/// it, and owns the request Windows reads until then.
 #[implement(IActivateAudioInterfaceCompletionHandler)]
-struct Activated(Sender<()>);
+struct Activated {
+    done: Sender<()>,
+    _request: Box<ActivationRequest>,
+}
 
 impl IActivateAudioInterfaceCompletionHandler_Impl for Activated_Impl {
     fn ActivateCompleted(
         &self,
         _operation: windows::core::Ref<'_, IActivateAudioInterfaceAsyncOperation>,
     ) -> windows::core::Result<()> {
-        let _ = self.0.send(());
+        let _ = self.done.send(());
         Ok(())
     }
 }
 
-struct Stream {
+struct ProcessLoopback {
     client: IAudioClient,
     capture: IAudioCaptureClient,
     event: HANDLE,
 }
 
-impl Drop for Stream {
+impl Drop for ProcessLoopback {
     fn drop(&mut self) {
         unsafe {
             let _ = self.client.Stop();
@@ -469,38 +605,22 @@ impl Drop for Stream {
     }
 }
 
-fn open_stream(pid: u32) -> Result<Stream> {
+fn open_stream(pid: u32) -> Result<ProcessLoopback> {
     let cant = |e: windows::core::Error| anyhow!("Couldn't listen to that app: {e}");
     unsafe {
-        let mut params = AUDIOCLIENT_ACTIVATION_PARAMS::default();
-        params.ActivationType = AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;
-        params.Anonymous.ProcessLoopbackParams = AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
-            TargetProcessId: pid,
-            ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
-        };
-        // Points at `params` on this stack, so it must never be cleared by Windows.
-        let mut variant = std::mem::ManuallyDrop::new(PROPVARIANT::default());
-        {
-            let inner = &mut *variant.Anonymous.Anonymous;
-            inner.vt = VT_BLOB;
-            inner.Anonymous.blob = BLOB {
-                cbSize: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
-                pBlobData: (&mut params as *mut AUDIOCLIENT_ACTIVATION_PARAMS).cast(),
-            };
-        }
-
+        let request = ActivationRequest::new(pid);
+        // The pointer stays valid when the box moves into the handler.
+        let variant = request.variant();
         let (done_tx, done_rx) = channel::<()>();
-        let handler: IActivateAudioInterfaceCompletionHandler = Activated(done_tx).into();
+        let handler: IActivateAudioInterfaceCompletionHandler = Activated { done: done_tx, _request: request }.into();
         let operation = ActivateAudioInterfaceAsync(
             VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
             &IAudioClient::IID,
-            Some(&*variant as *const PROPVARIANT),
+            Some(variant),
             &handler,
         )
         .map_err(cant)?;
-        done_rx
-            .recv_timeout(Duration::from_secs(5))
-            .map_err(|_| anyhow!("Windows didn't answer when Murmur tried to listen to that app"))?;
+        done_rx.recv_timeout(Duration::from_secs(5)).map_err(|_| anyhow!("{NO_ANSWER}"))?;
         let mut result = HRESULT(0);
         let mut unknown = None;
         operation.GetActivateResult(&mut result, &mut unknown).map_err(cant)?;
@@ -531,7 +651,7 @@ fn open_stream(pid: u32) -> Result<Stream> {
             )
             .map_err(cant)?;
         let event = CreateEventW(None, false, false, None).map_err(cant)?;
-        // From here the Stream owns the event and closes it on any early return.
+        // From here the ProcessLoopback owns the event and closes it on any early return.
         let stream_event = event;
         let capture = (|| -> windows::core::Result<IAudioCaptureClient> {
             client.SetEventHandle(stream_event)?;
@@ -540,7 +660,7 @@ fn open_stream(pid: u32) -> Result<Stream> {
             Ok(capture)
         })();
         match capture {
-            Ok(capture) => Ok(Stream { client, capture, event }),
+            Ok(capture) => Ok(ProcessLoopback { client, capture, event }),
             Err(e) => {
                 let _ = CloseHandle(event);
                 Err(cant(e))
@@ -550,11 +670,11 @@ fn open_stream(pid: u32) -> Result<Stream> {
 }
 
 /// Reads packets until stopped, the App's process ends, or the stream fails.
-fn pump(stream: Stream, pid: u32, mut sink: impl FnMut(&[f32]), stop: &AtomicBool, lost: &AtomicBool) {
+fn pump(stream: ProcessLoopback, pid: u32, mut sink: impl FnMut(&[f32]), stop: &AtomicBool, lost: &AtomicBool) {
     // Watching the process too: the stream itself may just go quiet when it ends.
     let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }.ok();
     let started = Instant::now();
-    let mut delivered: u64 = 0;
+    let mut delivered: usize = 0;
     let mut mono: Vec<f32> = Vec::new();
 
     'run: while !stop.load(Ordering::Relaxed) {
@@ -585,7 +705,7 @@ fn pump(stream: Stream, pid: u32, mut sink: impl FnMut(&[f32]), stop: &AtomicBoo
                 }));
             }
             let _ = unsafe { stream.capture.ReleaseBuffer(got) };
-            delivered += got as u64;
+            delivered += got as usize;
             sink(&mono);
         }
         if let Some(process) = &process {
@@ -596,11 +716,11 @@ fn pump(stream: Stream, pid: u32, mut sink: impl FnMut(&[f32]), stop: &AtomicBoo
         }
         // Windows may send nothing while the App is silent. Fill the gap with
         // silence so Them's timeline keeps pace with the clock.
-        let expected = (started.elapsed().as_secs_f64() * RATE as f64) as u64;
-        if expected > delivered + MAX_GAP_FRAMES {
+        let missing = silence_to_fill(started.elapsed(), delivered, RATE);
+        if missing > 0 {
             mono.clear();
-            mono.resize((expected - delivered) as usize, 0.0);
-            delivered = expected;
+            mono.resize(missing, 0.0);
+            delivered += missing;
             sink(&mono);
         }
     }
@@ -735,6 +855,81 @@ mod tests {
         // Same key as the list gives for the same process.
         let apps = group_apps(&[502], &table, OWN, no_description);
         assert_eq!(apps[0].key, key_for_process(502, &table, OWN).unwrap());
+    }
+
+    #[test]
+    fn an_app_that_is_not_playing_is_found_by_its_running_process() {
+        let table = procs(&[
+            (100, 4, "explorer"),
+            (500, 100, "Brave"),
+            (501, 500, "brave"),
+            (900, 100, "brave"),
+            (600, 100, "ms-teams"),
+            (OWN, 100, "murmur"),
+            (700, 4, "svchost"),
+        ]);
+        // The top-level process, the lowest when two browsers run.
+        assert_eq!(find_running("brave", &table, OWN), Some(500));
+        assert_eq!(find_running(" BRAVE ", &table, OWN), Some(500));
+        assert_eq!(find_running("ms-teams", &table, OWN), Some(600));
+        // Not running, Murmur itself, and Windows programs.
+        assert_eq!(find_running("zoom", &table, OWN), None);
+        assert_eq!(find_running("murmur", &table, OWN), None);
+        assert_eq!(find_running("svchost", &table, OWN), None);
+    }
+
+    #[test]
+    fn locate_prefers_the_playing_app_then_a_running_one() {
+        let table = procs(&[(100, 4, "explorer"), (500, 100, "brave"), (600, 100, "ms-teams")]);
+        let playing = vec![AudioApp { key: "brave".into(), name: "Brave Browser".into(), pid: 500 }];
+        let describe = |pid: u32| (pid == 600).then(|| "Microsoft Teams".to_string());
+        assert_eq!(locate("brave", &playing, &table, OWN, describe).map(|a| a.pid), Some(500));
+        let idle = locate("ms-teams", &playing, &table, OWN, describe).unwrap();
+        assert_eq!(idle, AudioApp { key: "ms-teams".into(), name: "Microsoft Teams".into(), pid: 600 });
+        // No friendly name known: the executable stem.
+        assert_eq!(locate("ms-teams", &[], &table, OWN, no_description).unwrap().name, "ms-teams");
+        assert_eq!(locate("zoom", &playing, &table, OWN, describe), None);
+    }
+
+    #[test]
+    fn not_running_message_names_the_app_when_known() {
+        assert_eq!(
+            not_running_message(Some("Brave Browser")),
+            "Brave Browser isn't running. Start the call first, or choose All computer audio."
+        );
+        assert_eq!(not_running_message(None), "That app isn't running. Start the call first, or choose All computer audio.");
+    }
+
+    #[test]
+    fn windows_builds_from_2004_can_record_one_app() {
+        assert!(build_supported(Some("19041")));
+        assert!(build_supported(Some(" 26200 ")));
+        assert!(!build_supported(Some("18363")));
+        assert!(!build_supported(Some("unknown")));
+        assert!(!build_supported(None));
+    }
+
+    #[test]
+    fn silence_fills_the_time_a_stream_was_gone() {
+        // 10 s on the clock, 4 s written: 6 s of silence.
+        assert_eq!(silence_to_fill(Duration::from_secs(10), 4 * 16_000, 16_000), 6 * 16_000);
+        assert_eq!(silence_to_fill(Duration::from_secs(10), 4 * 48_000, 48_000), 6 * 48_000);
+    }
+
+    #[test]
+    fn small_differences_are_left_alone() {
+        assert_eq!(silence_to_fill(Duration::from_millis(4200), 4 * 16_000, 16_000), 0);
+        assert_eq!(silence_to_fill(Duration::from_secs(3), 4 * 16_000, 16_000), 0);
+    }
+
+    #[test]
+    fn gap_fill_is_exact_to_the_clock() {
+        // After filling, the stream is level with the clock, so a second call adds nothing.
+        let elapsed = Duration::from_millis(12_345);
+        let written = 2 * 16_000;
+        let filled = written + silence_to_fill(elapsed, written, 16_000);
+        assert_eq!(silence_to_fill(elapsed, filled, 16_000), 0);
+        assert_eq!(filled, (12.345 * 16_000f64) as usize);
     }
 
     #[test]

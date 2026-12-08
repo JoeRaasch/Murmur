@@ -140,7 +140,8 @@ export function App() {
     setCallStarting(true);
     setCallError(null);
     api
-      .startMeeting(undefined, `${call.app} call`, call.themKey ?? undefined)
+      // No App for an unknown process: an explicit All computer audio (empty), not the remembered app.
+      .startMeeting(undefined, `${call.app} call`, call.themKey ?? "")
       .then((status) => {
         meeting.setStatus(status);
         setCall(null);
