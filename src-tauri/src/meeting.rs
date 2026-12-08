@@ -1583,7 +1583,7 @@ pub(crate) fn relabel_speakers(deps: &Deps, id: i64) -> Result<()> {
         eprintln!("meeting {id}: {:.1} hours is too long for the speaker pass; keeping the live speakers", seconds / 3600.0);
         return Ok(());
     }
-    NotesProgress { estimate_ms: Some((seconds * SPEAKER_PASS_MS_PER_S) as u64), ..NotesProgress::new(id, "speakers") }
+    NotesProgress { estimate_ms: Some(crate::diarize::pass_estimate_ms(seconds)), ..NotesProgress::new(id, "speakers") }
         .send(&deps.app);
     let samples: Vec<f32> = reader
         .into_samples::<i16>()
@@ -1717,10 +1717,6 @@ const NOTES_PROMPT_TOKENS: usize = 1024;
 /// How long loading the notes model took last time (ms), for the progress
 /// estimate; a guess until the first load.
 static NOTES_LOAD_MS: AtomicU64 = AtomicU64::new(45_000);
-/// The speaker pass takes about this long per second of meeting audio (ms):
-/// 311 s for a 78-minute call on a test PC.
-const SPEAKER_PASS_MS_PER_S: f64 = 66.0;
-
 /// Progress while a meeting's speakers are sorted out and its notes written,
 /// sent as `notes-progress` events for the finishing screen.
 #[derive(Clone, Serialize)]
