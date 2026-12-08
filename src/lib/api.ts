@@ -194,6 +194,14 @@ export interface MeetingStatus {
   title: string | null;
   error: string | null;
   notes: NotesPlan;
+  /** What Them is recorded from while a meeting records; `waiting` while an app has closed and Murmur is reconnecting. */
+  listeningTo: ListeningTo | null;
+}
+
+export interface ListeningTo {
+  /** The app's friendly name, or "All computer audio". */
+  name: string;
+  waiting: boolean;
 }
 
 /** An app playing sound right now, offered by "Listen to". `key` is stable between runs (its program name, lower case). */

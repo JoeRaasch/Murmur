@@ -1041,6 +1041,25 @@ select.input option {
   background: var(--spk-1);
 }
 
+.listen-chip {
+  min-width: 0;
+  max-width: 260px;
+}
+
+.listen-chip svg {
+  flex: none;
+}
+
+.listen-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.listen-chip[data-waiting="true"] {
+  color: var(--text-3);
+}
+
 .live-scroll {
   position: relative;
   flex: 1;
