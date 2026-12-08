@@ -305,8 +305,10 @@ fn file_description(path: &str) -> Option<String> {
                 && !text.is_null()
             {
                 let s = std::slice::from_raw_parts(text as *const u16, chars as usize);
-                let s = String::from_utf16_lossy(s);
-                let s = s.trim_end_matches('\0').trim();
+                // Some files report a length past the text's end: stop at the first NUL.
+                let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());
+                let s = String::from_utf16_lossy(&s[..end]);
+                let s = s.trim();
                 if !s.is_empty() {
                     return Some(s.to_string());
                 }
