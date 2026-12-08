@@ -102,6 +102,8 @@ export interface Settings {
   meetingContext: string;
   /** Mic ("You") language in meetings; "" = same as meetingLanguage. */
   myMeetingLanguage: string;
+  /** The app last chosen under Listen to (its key); empty = All computer audio. */
+  meetingThemApp: string;
   /** Folder holding the Parakeet model. Filled in when it installs. */
   parakeetDir: string;
   /** yt-dlp.exe, for transcribing from a link. Filled in when the link reader installs. */
@@ -200,6 +202,12 @@ export interface MeetingStatus {
 export interface AudioApp {
   key: string;
   name: string;
+}
+
+/** `list_audio_apps`: `supported` is false on a Windows too old to record one app (the picker is hidden then). */
+export interface AudioAppList {
+  supported: boolean;
+  apps: AudioApp[];
 }
 
 export interface MeetingSummary {
@@ -326,6 +334,8 @@ export type LocalModels = Record<LocalModelRole, LocalModelStatus>;
 export interface CallDetected {
   app: string;
   pid: number;
+  /** The `AudioApp.key` of the call app (a browser's helper process gives the browser); null when it has none. */
+  themKey: string | null;
 }
 
 export type ComponentId =
@@ -505,7 +515,7 @@ export const api = {
   startMeeting: (title?: string, fallbackTitle?: string, themSource?: string) =>
     invoke<MeetingStatus>("start_meeting", { title, fallbackTitle, themSource }),
   /** Apps playing sound right now, by friendly name (empty on a Windows too old to record one app). */
-  listAudioApps: () => invoke<AudioApp[]>("list_audio_apps"),
+  listAudioApps: () => invoke<AudioAppList>("list_audio_apps"),
   stopMeeting: () => invoke<MeetingStatus>("stop_meeting"),
   getMeetingStatus: () => invoke<MeetingStatus>("get_meeting_status"),
   listMeetings: () => invoke<MeetingSummary[]>("list_meetings"),

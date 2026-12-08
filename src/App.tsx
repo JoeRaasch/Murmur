@@ -140,7 +140,7 @@ export function App() {
     setCallStarting(true);
     setCallError(null);
     api
-      .startMeeting(undefined, `${call.app} call`)
+      .startMeeting(undefined, `${call.app} call`, call.themKey ?? undefined)
       .then((status) => {
         meeting.setStatus(status);
         setCall(null);

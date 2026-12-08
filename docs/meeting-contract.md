@@ -57,20 +57,23 @@ interface MeetingDetail {
 interface CallDetected {
   app: string;                // friendly app name, e.g. "Zoom"
   pid: number;
+  themKey: string | null;     // AudioApp.key of the call app (a browser's helper process gives the browser's key); null if none
 }
 ```
 
 ```ts
 /** An App playing sound right now. `key` is the top-level program's name, lower case (`"ms-teams"`); it survives restarts. */
 interface AudioApp { key: string; name: string }
+/** `list_audio_apps`. `supported` is false on Windows older than 10 version 2004 (build 19041): the UI hides the Listen to row. */
+interface AudioAppList { supported: boolean; apps: AudioApp[] }
 ```
 
 ## Commands (`invoke`)
 
 | Command | Args | Returns |
 |---|---|---|
-| `start_meeting` | `{ title?: string, themSource?: string }` | `MeetingStatus`. `themSource` is an `AudioApp.key`: Them is recorded from that App only (Windows process loopback, its helper programs included). Absent, null or empty = All computer audio. Fails with a plain sentence when the App isn't playing sound at Start, or Windows is older than 10 version 2004 |
-| `list_audio_apps` | — | `AudioApp[]`: Apps with an active sound session on any active output device, by friendly name, sorted by name. Helpers are grouped under one App; Murmur and Windows processes are left out. Empty on a Windows too old to record one App |
+| `start_meeting` | `{ title?: string, themSource?: string }` | `MeetingStatus`. `themSource` is an `AudioApp.key`: Them is recorded from that App only (Windows process loopback, its helper programs included). Empty string = All computer audio (an explicit choice). Absent or null = use the remembered App (`meetingThemApp`) if it is playing sound now, else All computer audio for this meeting (the setting is kept). A named App fails with a plain sentence when it isn't playing sound at Start, or when Windows is older than 10 version 2004 (build 19041) |
+| `list_audio_apps` | — | `AudioAppList`: `apps` are the Apps with an active sound session on any active output device, by friendly name, sorted by name. Helpers are grouped under one App; Murmur and Windows processes are left out. On a Windows too old to record one App, `supported` is false and `apps` is empty |
 | `stop_meeting` | — | `MeetingStatus` (state `finishing`; `idle` follows via event) |
 | `get_meeting_status` | — | `MeetingStatus` |
 | `list_meetings` | — | `MeetingSummary[]` newest first |
@@ -92,7 +95,7 @@ Errors are returned as rejected promises with a human-readable string.
 | `meeting-line-update` | `{ id: number, text?: string, translation?: string, speaker?: string }` | Translation arrives, speaker relabelled or renamed |
 | `meeting-levels` | `{ me: number, them: number }` | ~15 fps while recording; RMS 0–1 |
 | `meeting-notes` | `{ meetingId: number, notes: string }` | Notes generated |
-| `call-detected` | `CallDetected` | Another app started using the mic (only when call detection is on and no meeting is recording) |
+| `call-detected` | `CallDetected` | Another app started using the mic (only when call detection is on and no meeting is recording). `themKey` is that process mapped to its App key with the same top-level climb as `list_audio_apps`; the call prompt passes it as `themSource` |
 | `call-ended` | `{ pid: number }` | That app stopped using the mic |
 
 ## Settings additions (part of the existing `Settings` object)
@@ -409,6 +412,7 @@ by voice and the user hasn't corrected (the transcript marks them).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
+| `meetingThemApp` | string | `""` | The App last chosen under Listen to (an `AudioApp.key`); empty = All computer audio. Saved when the user picks. Preselected next time if that App is playing sound, else All computer audio is used for that meeting and this value is kept |
 | `rememberVoices` | boolean | `true` | Learn voices and recognise them. Off: nothing is learned or recognised; existing prints stay until forgotten |
 
 ```ts

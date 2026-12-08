@@ -13,6 +13,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { isBrowserKey, listenToKey } from "../../lib/audioApps";
 import { api, events, type AudioApp, type MeetingSummary, type Settings } from "../../lib/api";
 import { cloudName } from "../../lib/cloud";
 import type { MeetingFocus } from "../../lib/library";
@@ -179,7 +180,9 @@ export function MeetingList({
   const [calendar] = useCalendar();
   const searchBox = useRef<HTMLInputElement>(null);
   const [apps, setApps] = useState<AudioApp[]>([]);
-  const [listenTo, setListenTo] = useState<AudioApp | null>(null);
+  // The pick made this visit: undefined = untouched (the remembered app shows if it is playing).
+  const [picked, setPicked] = useState<AudioApp | null | undefined>(undefined);
+  const [appsSupported, setAppsSupported] = useState(true);
   const [loadingApps, setLoadingApps] = useState(false);
 
   // Apps playing sound right now: read on arrival, on opening the picker and on Refresh.
@@ -187,7 +190,10 @@ export function MeetingList({
     setLoadingApps(true);
     api
       .listAudioApps()
-      .then(setApps)
+      .then((list) => {
+        setApps(list.apps);
+        setAppsSupported(list.supported);
+      })
       .catch(() => setApps([]))
       .finally(() => setLoadingApps(false));
   };
@@ -217,7 +223,10 @@ export function MeetingList({
   const mine = settings.myMeetingLanguage && settings.myMeetingLanguage !== settings.meetingLanguage
     ? LANGUAGE_NAMES[settings.myMeetingLanguage] ?? settings.myMeetingLanguage
     : null;
-  const start = () => onStart(title.trim(), listenTo?.key);
+  const listenKey = listenToKey(picked, settings.meetingThemApp, apps);
+  const listenApp = apps.find((a) => a.key === listenKey) ?? (picked?.key === listenKey ? picked : null);
+  // Untouched: leave the choice to the backend, which applies the remembered app the same way.
+  const start = () => onStart(title.trim(), picked === undefined ? undefined : listenKey);
 
   return (
     <div className="page-inner">
@@ -253,20 +262,26 @@ export function MeetingList({
           onChange={(e) => onSettings({ ...settings, meetingContext: e.target.value })}
           onKeyDown={(e) => e.key === "Enter" && !starting && start()}
         />
+        {appsSupported && (<>
         <div className="listen-row">
           <Volume2 size={15} className="listen-icon" aria-hidden />
           <label htmlFor="listen-to">Listen to</label>
           <select
             id="listen-to"
             className="input"
-            value={listenTo?.key ?? ""}
+            value={listenKey}
             title="Which sound is recorded as the other people. An app is heard whichever speakers or headset it plays to."
             onFocus={refreshApps}
-            onChange={(e) => setListenTo(apps.find((a) => a.key === e.target.value) ?? null)}
+            onChange={(e) => {
+              const app = apps.find((a) => a.key === e.target.value) ?? null;
+              setPicked(app);
+              // Remembered for next time; unchanged when the app merely isn't playing.
+              onSettings({ ...settings, meetingThemApp: app?.key ?? "" });
+            }}
           >
             <option value="">All computer audio</option>
             {/* An app that stopped playing stays chosen until the user picks something else. */}
-            {listenTo && !apps.some((a) => a.key === listenTo.key) && <option value={listenTo.key}>{listenTo.name}</option>}
+            {picked && !apps.some((a) => a.key === picked.key) && <option value={picked.key}>{picked.name}</option>}
             {apps.map((a) => (
               <option key={a.key} value={a.key}>
                 {a.name}
@@ -284,6 +299,10 @@ export function MeetingList({
             <RefreshCw size={15} />
           </button>
         </div>
+        {listenApp && isBrowserKey(listenApp.key) && (
+          <p className="listen-hint">Records all of {listenApp.name}'s sound, from every tab.</p>
+        )}
+        </>)}
         <div className="hero-hint">
           <span>
             <b>Mic</b> and <b>computer audio</b>

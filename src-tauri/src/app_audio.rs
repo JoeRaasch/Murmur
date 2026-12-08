@@ -173,6 +173,28 @@ pub fn find_app<'a>(apps: &'a [AudioApp], key: &str) -> Option<&'a AudioApp> {
     apps.iter().find(|a| a.key == key)
 }
 
+/// The key of the App that owns this process, using the same climb to the
+/// top-level process as the App list. A browser's helper process gives the
+/// browser's key. None for system processes, Murmur and unknown processes.
+pub fn key_for_process(pid: u32, procs: &HashMap<u32, ProcInfo>, own_pid: u32) -> Option<String> {
+    let top = top_level(pid, procs, own_pid)?;
+    Some(procs[&top].stem.to_lowercase())
+}
+
+/// [`key_for_process`] over the programs running now.
+pub fn key_for_pid(pid: u32) -> Option<String> {
+    let procs = process_table().ok()?;
+    key_for_process(pid, &procs, std::process::id())
+}
+
+/// What `list_audio_apps` answers: whether this Windows can record one App
+/// (the UI hides the picker when not), and the Apps playing sound.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct AppList {
+    pub supported: bool,
+    pub apps: Vec<AudioApp>,
+}
+
 /// True on Windows 10 version 2004 or later.
 pub fn supported() -> bool {
     crate::report::reg_string("CurrentBuildNumber")
@@ -197,6 +219,11 @@ impl Drop for Com {
             unsafe { CoUninitialize() };
         }
     }
+}
+
+/// The Apps playing sound right now plus whether this Windows can record one.
+pub fn list() -> Result<AppList> {
+    Ok(AppList { supported: supported(), apps: list_apps()? })
 }
 
 /// The Apps playing sound right now, on any active output device. Empty on a
@@ -628,6 +655,32 @@ mod tests {
     fn a_loop_in_the_parent_chain_does_not_hang() {
         let table = procs(&[(300, 301, "odd"), (301, 300, "odd")]);
         assert_eq!(group_apps(&[300], &table, OWN, no_description).len(), 1);
+    }
+
+    #[test]
+    fn a_browser_helper_maps_to_the_browser_key() {
+        let table = procs(&[
+            (100, 4, "explorer"),
+            (500, 100, "brave"),
+            (501, 500, "brave"),
+            (502, 501, "brave"),
+            (600, 100, "ms-teams"),
+            (601, 600, "msedgewebview2"),
+            (OWN, 100, "murmur"),
+            (1001, OWN, "msedgewebview2"),
+            (700, 4, "svchost"),
+        ]);
+        assert_eq!(key_for_process(502, &table, OWN).as_deref(), Some("brave"));
+        assert_eq!(key_for_process(500, &table, OWN).as_deref(), Some("brave"));
+        assert_eq!(key_for_process(601, &table, OWN).as_deref(), Some("ms-teams"));
+        // Not Apps, or not known.
+        assert_eq!(key_for_process(OWN, &table, OWN), None);
+        assert_eq!(key_for_process(1001, &table, OWN), None);
+        assert_eq!(key_for_process(700, &table, OWN), None);
+        assert_eq!(key_for_process(9999, &table, OWN), None);
+        // Same key as the list gives for the same process.
+        let apps = group_apps(&[502], &table, OWN, no_description);
+        assert_eq!(apps[0].key, key_for_process(502, &table, OWN).unwrap());
     }
 
     #[test]

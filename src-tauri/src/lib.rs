@@ -823,8 +823,8 @@ async fn start_meeting(
 /// The Apps playing sound right now, for the "Listen to" picker. Empty on a
 /// Windows too old to record one App. Async: it reads the audio sessions.
 #[tauri::command]
-async fn list_audio_apps() -> Result<Vec<app_audio::AudioApp>, String> {
-    tauri::async_runtime::spawn_blocking(|| app_audio::list_apps().map_err(|e| e.to_string()))
+async fn list_audio_apps() -> Result<app_audio::AppList, String> {
+    tauri::async_runtime::spawn_blocking(|| app_audio::list().map_err(|e| e.to_string()))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -1599,7 +1599,10 @@ pub fn run() {
                 let emitter = handle.clone();
                 let watch = callwatch::CallWatch::spawn(std::process::id(), move |event| match event {
                     callwatch::CallEvent::Started { app, pid } => {
-                        let _ = emitter.emit("call-detected", serde_json::json!({ "app": app, "pid": pid }));
+                        // The mic-holding process may be a browser helper: send the App key
+                        // the "Listen to" list would use for it (null when it has none).
+                        let them_key = app_audio::key_for_pid(pid);
+                        let _ = emitter.emit("call-detected", serde_json::json!({ "app": app, "pid": pid, "themKey": them_key }));
                     }
                     callwatch::CallEvent::Ended { pid } => {
                         let _ = emitter.emit("call-ended", serde_json::json!({ "pid": pid }));

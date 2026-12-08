@@ -293,8 +293,8 @@ impl Meetings {
             bail!("The speech engine is still starting");
         }
         // Before anything is created, so a missing App leaves no half-made meeting.
-        let them = resolve_them_source(them_source.as_deref(), app_audio::list_apps)?;
         let s = deps.settings.lock().clone();
+        let them = resolve_them_source(them_source.as_deref(), &s.meeting_them_app, app_audio::list_apps)?;
         let models = PathBuf::from(&s.sherpa_models);
         let vad_model = models.join(vad::MODEL_FILE);
         if !vad_model.exists() {
@@ -635,12 +635,33 @@ pub enum ThemSource {
     App { key: String, pid: u32 },
 }
 
-/// Turns the key the UI sent into a Them source. `apps` is only called when a
-/// key was sent. Fails with a sentence the user can act on.
-fn resolve_them_source(key: Option<&str>, apps: impl FnOnce() -> Result<Vec<app_audio::AudioApp>>) -> Result<ThemSource> {
-    let Some(key) = key.map(str::trim).filter(|k| !k.is_empty()) else {
-        return Ok(ThemSource::AllComputerAudio);
+/// Chooses the Them source at Start.
+/// - `explicit` is what the caller picked: an App key, or empty for All
+///   computer audio. An App that can't be recorded is refused with a sentence
+///   the user can act on.
+/// - Without one, the `remembered` key (the last pick, see settings) is used
+///   if that App is playing sound now. Otherwise All computer audio, for this
+///   meeting only: the setting is never cleared here.
+/// `apps` is only called when an App may be needed.
+fn resolve_them_source(
+    explicit: Option<&str>,
+    remembered: &str,
+    apps: impl FnOnce() -> Result<Vec<app_audio::AudioApp>>,
+) -> Result<ThemSource> {
+    let Some(key) = explicit else {
+        let remembered = remembered.trim();
+        if remembered.is_empty() || !app_audio::supported() {
+            return Ok(ThemSource::AllComputerAudio);
+        }
+        let found = apps().ok().and_then(|list| {
+            app_audio::find_app(&list, remembered).map(|a| ThemSource::App { key: a.key.clone(), pid: a.pid })
+        });
+        return Ok(found.unwrap_or(ThemSource::AllComputerAudio));
     };
+    let key = key.trim();
+    if key.is_empty() {
+        return Ok(ThemSource::AllComputerAudio);
+    }
     if !app_audio::supported() {
         bail!("This version of Windows can't record a single app. Choose All computer audio instead");
     }
@@ -1927,8 +1948,28 @@ mod tests {
     #[test]
     fn them_source_defaults_to_all_computer_audio() {
         let never = || -> Result<Vec<app_audio::AudioApp>> { panic!("the App list isn't needed") };
-        assert_eq!(resolve_them_source(None, never).unwrap(), ThemSource::AllComputerAudio);
-        assert_eq!(resolve_them_source(Some("  "), never).unwrap(), ThemSource::AllComputerAudio);
+        assert_eq!(resolve_them_source(None, "", never).unwrap(), ThemSource::AllComputerAudio);
+        assert_eq!(resolve_them_source(None, "  ", never).unwrap(), ThemSource::AllComputerAudio);
+        // An explicit All computer audio beats a remembered App.
+        assert_eq!(resolve_them_source(Some(""), "ms-teams", never).unwrap(), ThemSource::AllComputerAudio);
+        assert_eq!(resolve_them_source(Some("  "), "ms-teams", never).unwrap(), ThemSource::AllComputerAudio);
+    }
+
+    #[test]
+    fn remembered_app_is_used_when_playing_else_all_computer_audio() {
+        if !app_audio::supported() {
+            return;
+        }
+        let apps = || Ok(vec![app_audio::AudioApp { key: "brave".into(), name: "Brave Browser".into(), pid: 7 }]);
+        assert_eq!(resolve_them_source(None, "brave", apps).unwrap(), ThemSource::App { key: "brave".into(), pid: 7 });
+        assert_eq!(resolve_them_source(None, "Brave", apps).unwrap(), ThemSource::App { key: "brave".into(), pid: 7 });
+        // Not running: All computer audio, no error (the setting is the caller's and stays).
+        assert_eq!(resolve_them_source(None, "ms-teams", apps).unwrap(), ThemSource::AllComputerAudio);
+        // The list can't be read: same fallback.
+        let broken = || -> Result<Vec<app_audio::AudioApp>> { bail!("no") };
+        assert_eq!(resolve_them_source(None, "brave", broken).unwrap(), ThemSource::AllComputerAudio);
+        // An explicit pick wins over the remembered one.
+        assert_eq!(resolve_them_source(Some("brave"), "ms-teams", apps).unwrap(), ThemSource::App { key: "brave".into(), pid: 7 });
     }
 
     #[test]
@@ -1938,10 +1979,10 @@ mod tests {
         }
         let apps = || Ok(vec![app_audio::AudioApp { key: "ms-teams".into(), name: "Microsoft Teams".into(), pid: 42 }]);
         assert_eq!(
-            resolve_them_source(Some("ms-teams"), apps).unwrap(),
+            resolve_them_source(Some("ms-teams"), "", apps).unwrap(),
             ThemSource::App { key: "ms-teams".into(), pid: 42 }
         );
-        let err = resolve_them_source(Some("zoom"), apps).unwrap_err().to_string();
+        let err = resolve_them_source(Some("zoom"), "", apps).unwrap_err().to_string();
         assert!(err.contains("isn't playing any sound") && err.contains("All computer audio"), "{err}");
     }
 
