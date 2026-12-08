@@ -1,6 +1,6 @@
 [package]
 name = "murmur"
-version = "0.3.0"
+version = "0.3.1"
 description = "Local voice dictation"
 license = "MIT"
 edition = "2021"

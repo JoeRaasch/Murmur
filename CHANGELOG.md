@@ -13,7 +13,7 @@ Every version, newest first. Download any of them from the
 Installing a new version over an old one keeps your settings, history, meetings and downloaded
 models.
 
-## [Unreleased]
+## [0.3.1] (2026-12-08)
 
 - "Separating speakers" after a long meeting is about 2–3 times quicker on PCs with several CPU cores: Murmur now works on pieces of the recording at the same time. An hour-long meeting went from about 3 minutes to about 1 on a test PC, with the same speakers.
 
