@@ -102,6 +102,9 @@ pub struct Settings {
     /// Whisper language for the mic ("You") in meetings; empty means the same
     /// as `meeting_language`. Lets the user speak English while the others speak Japanese.
     pub my_meeting_language: String,
+    /// The App last chosen under "Listen to" (its key, see app_audio.rs); empty
+    /// means All computer audio. Kept even when that App isn't running.
+    pub meeting_them_app: String,
     /// yt-dlp.exe, for transcribing from a link (see link.rs).
     pub link_reader_path: String,
     /// Learn the voices of people the user names in meetings and name them
@@ -229,6 +232,7 @@ impl Default for Settings {
             meeting_context: String::new(),
             parakeet_dir: String::new(),
             my_meeting_language: String::new(),
+            meeting_them_app: String::new(),
             link_reader_path: String::new(),
             remember_voices: true,
             model_checks: Vec::new(),
@@ -466,5 +470,20 @@ mod tests {
         assert_eq!(s.my_language(), "ja");
         s.my_meeting_language = "en".into();
         assert_eq!(s.my_language(), "en");
+    }
+
+    #[test]
+    fn them_app_defaults_to_empty_and_round_trips() {
+        let s = Settings::default();
+        assert_eq!(s.meeting_them_app, "");
+        let s = Settings { meeting_them_app: "brave".into(), ..s };
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(json["meetingThemApp"], "brave");
+        let back: Settings = serde_json::from_value(json).unwrap();
+        assert_eq!(back.meeting_them_app, "brave");
+        // A settings file from before this setting existed still loads.
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        old.as_object_mut().unwrap().remove("meetingThemApp");
+        assert_eq!(serde_json::from_value::<Settings>(old).unwrap().meeting_them_app, "");
     }
 }

@@ -244,11 +244,11 @@ export function Meetings({
     return () => window.clearTimeout(t);
   }, [notesPending, localNotes]);
 
-  const start = (title: string) => {
+  const start = (title: string, themSource?: string) => {
     setStarting(true);
     setError(null);
     api
-      .startMeeting(title || undefined)
+      .startMeeting(title || undefined, undefined, themSource)
       .then(session.setStatus)
       .catch((e) => setError(String(e)))
       .finally(() => setStarting(false));

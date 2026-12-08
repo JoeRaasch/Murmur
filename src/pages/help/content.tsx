@@ -652,14 +652,49 @@ export function helpSections({ talk, pasteLast, cloud, command }: HelpContext): 
           ],
         },
         {
+          id: "listen-to",
+          title: "Choosing what to record",
+          blocks: [
+            p(
+              <>
+                The <b>Listen to</b> picker sets what Murmur records as the other side. <b>All computer audio</b> (the
+                default) records whatever plays on your Windows default speakers or headphones. Pick an app, such as Teams
+                or Zoom, to record only that app's sound, whichever speakers or headset it plays to.
+              </>,
+            ),
+            p(
+              <>
+                The picker lists the apps playing sound right now. If your call app isn't listed, start the call and click
+                the refresh button beside the picker. A web browser records all of its tabs.
+              </>,
+            ),
+            p(
+              <>
+                Murmur remembers the app you picked last time and picks it again if it's playing. If it isn't, it uses{" "}
+                <b>All computer audio</b>. Starting a meeting from the call prompt picks the call app for you, and remembers it too.
+              </>,
+            ),
+            p(
+              <>
+                While recording, a chip shows what Murmur listens to for the other side. If the app closes, the chip says{" "}
+                <b>Waiting for [app]…</b> and Murmur reconnects by itself when the app plays sound again. Your mic keeps
+                recording meanwhile.
+              </>,
+            ),
+            note(
+              "Choosing an app needs Windows 10 version 2004 or later. On older versions the picker is hidden and All computer audio is used.",
+            ),
+          ],
+        },
+        {
           id: "who-is-who",
           title: "You and everyone else",
           blocks: [
             p(
               <>
-                Your microphone is always <b>You</b>. Everything your computer plays (the other people on the call) is
-                recorded from your default speakers or headphones and labelled by voice: Speaker 1, Speaker 2, and so on.
-                The two level meters at the top show both sides.
+                Your microphone is always <b>You</b>. The other people on the call are recorded from the source you chose
+                under <b>Listen to</b> (by default, your default speakers or headphones) and labelled by voice: Speaker 1,
+                Speaker 2, and so on. The two level meters at the top show both sides.
               </>,
             ),
             p(
@@ -1268,13 +1303,14 @@ export function helpSections({ talk, pasteLast, cloud, command }: HelpContext): 
         },
         {
           id: "no-other-side",
-          title: "The other side of a call is missing",
+          title: "Murmur only hears me in a call",
           blocks: [
             p(
               <>
-                Murmur records whatever plays on your <b>default</b> speakers or headphones. If your call app plays through
-                a different device, the "Them" meter stays flat and only your lines appear. Make that device the default
-                in Windows' Sound settings (or in the volume menu on the taskbar) before you start recording.
+                By default Murmur records whatever plays on your <b>default</b> speakers or headphones. If your call app
+                plays to a different headset, the "Them" meter stays flat and only your lines appear. In{" "}
+                <Where>Meetings → Listen to</Where>, pick that app (for example <b>Teams</b>) and start the recording. Picking
+                an app works whatever device it plays to.
               </>,
             ),
           ],

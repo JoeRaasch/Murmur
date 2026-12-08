@@ -22,6 +22,7 @@
     "allow-splash-finished",
     "allow-log-error",
     "allow-start-meeting",
+    "allow-list-audio-apps",
     "allow-stop-meeting",
     "allow-get-meeting-status",
     "allow-list-meetings",

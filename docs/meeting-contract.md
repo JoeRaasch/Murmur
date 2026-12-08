@@ -22,6 +22,12 @@ interface MeetingStatus {
   title: string | null;
   error: string | null;
   notes: "local" | "cloud" | "none"; // how notes will be written; "none" = no API key and no notes model, so no notes step
+  listeningTo: ListeningTo | null;   // what Them records while state is "recording"; null otherwise
+}
+
+interface ListeningTo {
+  name: string;      // the App's friendly name, or "All computer audio"
+  waiting: boolean;  // the App closed or its stream was lost; Me keeps recording and Murmur retries every second, clearing this when the App plays again
 }
 
 interface MeetingSummary {
@@ -57,14 +63,23 @@ interface MeetingDetail {
 interface CallDetected {
   app: string;                // friendly app name, e.g. "Zoom"
   pid: number;
+  themKey: string | null;     // AudioApp.key of the call app (a browser's helper process gives the browser's key); null if none
 }
+```
+
+```ts
+/** An App playing sound right now. `key` is the top-level program's name, lower case (`"ms-teams"`); it survives restarts. */
+interface AudioApp { key: string; name: string }
+/** `list_audio_apps`. `supported` is false on Windows older than 10 version 2004 (build 19041): the UI hides the Listen to row. */
+interface AudioAppList { supported: boolean; apps: AudioApp[] }
 ```
 
 ## Commands (`invoke`)
 
 | Command | Args | Returns |
 |---|---|---|
-| `start_meeting` | `{ title?: string }` | `MeetingStatus` |
+| `start_meeting` | `{ title?: string, themSource?: string }` | `MeetingStatus`. `themSource` is an `AudioApp.key`: Them is recorded from that App only (Windows process loopback, its helper programs included). Empty string = All computer audio (an explicit choice). Absent or null = use the remembered App (`meetingThemApp`) if it is playing sound now, else All computer audio for this meeting (the setting is kept). An App doesn't have to be playing sound: a running program with that key is used (process loopback needs no active sound session; the lowest-pid top-level process wins). A named App fails with a plain sentence ("That app isn't running. Start the call first, or choose All computer audio.") only when no such program runs, or when Windows is older than 10 version 2004 (build 19041). While recording, a lost App is looked up the same way, so "waiting" ends once its program is back, and a failed reconnect names the App ("Brave Browser isn't running. …") |
+| `list_audio_apps` | — | `AudioAppList`: `apps` are the Apps with an active sound session on any active output device, by friendly name, sorted by name. Helpers are grouped under one App; Murmur and Windows processes are left out. On a Windows too old to record one App, `supported` is false and `apps` is empty |
 | `stop_meeting` | — | `MeetingStatus` (state `finishing`; `idle` follows via event) |
 | `get_meeting_status` | — | `MeetingStatus` |
 | `list_meetings` | — | `MeetingSummary[]` newest first |
@@ -81,12 +96,12 @@ Errors are returned as rejected promises with a human-readable string.
 
 | Event | Payload | When |
 |---|---|---|
-| `meeting-status` | `MeetingStatus` | Any state change |
+| `meeting-status` | `MeetingStatus` | Any state change, and when `listeningTo.waiting` changes |
 | `meeting-line` | `MeetingLine` | A new transcribed line |
 | `meeting-line-update` | `{ id: number, text?: string, translation?: string, speaker?: string }` | Translation arrives, speaker relabelled or renamed |
 | `meeting-levels` | `{ me: number, them: number }` | ~15 fps while recording; RMS 0–1 |
 | `meeting-notes` | `{ meetingId: number, notes: string }` | Notes generated |
-| `call-detected` | `CallDetected` | Another app started using the mic (only when call detection is on and no meeting is recording) |
+| `call-detected` | `CallDetected` | Another app started using the mic (only when call detection is on and no meeting is recording). `themKey` is that process mapped to its App key with the same top-level climb as `list_audio_apps`; the call prompt passes it as `themSource`. It is null for an unknown process and always on a Windows older than 10 version 2004; the prompt then sends an empty `themSource` (All computer audio), not the remembered App |
 | `call-ended` | `{ pid: number }` | That app stopped using the mic |
 
 ## Settings additions (part of the existing `Settings` object)
@@ -403,6 +418,7 @@ by voice and the user hasn't corrected (the transcript marks them).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
+| `meetingThemApp` | string | `""` | The App last chosen under Listen to (an `AudioApp.key`); empty = All computer audio. Saved when the user picks, and when a meeting starts from the call prompt with a known App. Preselected next time if that App is playing sound, else All computer audio is used for that meeting and this value is kept |
 | `rememberVoices` | boolean | `true` | Learn voices and recognise them. Off: nothing is learned or recognised; existing prints stay until forgotten |
 
 ```ts
@@ -420,7 +436,7 @@ interface RememberedVoice {
 | `set_calendar_link` | `{ link: string }` | `CalendarStatus`. Reads the calendar first and only saves when that works; rejects with a plain message otherwise. `""` removes the link and forgets the events. `webcal://` → https, Outlook's `…/calendar.html` link → `…/calendar.ics`; `http://` refused |
 | `refresh_calendar` | — | `CalendarStatus` after reading it again (keeps the last good events on failure) |
 | `get_meeting_attendees` | `{ id: number }` | `string[]`: invited names of the event the meeting was recorded for (empty without one) |
-| `start_meeting` | `{ title?: string, fallbackTitle?: string }` | as before. Title order: typed title → calendar subject → `fallbackTitle` (the call banner passes "Teams call") → "Meeting · <time>" |
+| `start_meeting` | `{ title?: string, fallbackTitle?: string, themSource?: string }` | as before. Title order: typed title → calendar subject → `fallbackTitle` (the call banner passes "Teams call") → "Meeting · <time>" |
 
 | Event | Payload | When |
 |---|---|---|

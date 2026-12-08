@@ -18,6 +18,7 @@ import { duration, LANGUAGE_NAMES, meetingDate } from "../../lib/meeting";
 import { SearchField } from "../search";
 import { CalendarNow } from "../calendar";
 import { useCalendar } from "../../lib/calendar";
+import { ListenTo } from "./ListenTo";
 import { MeetingSearchResults } from "./MeetingSearch";
 
 /** What meeting mode does, worded for where translation and notes actually run. */
@@ -163,7 +164,8 @@ export function MeetingList({
   onSettings: (next: Settings) => void;
   starting: boolean;
   error: string | null;
-  onStart: (title: string) => void;
+  /** `themSource` is the chosen app's key; left out, Them is All computer audio. */
+  onStart: (title: string, themSource?: string) => void;
   onOpen: (id: number, focus?: MeetingFocus) => void;
   /** Shown under the start card (transcribing a file). */
   extra?: ReactNode;
@@ -175,6 +177,8 @@ export function MeetingList({
   const [title, setTitle] = useState("");
   const [calendar] = useCalendar();
   const searchBox = useRef<HTMLInputElement>(null);
+  // From the Listen to picker: the chosen app's key, "" for All computer audio, undefined if untouched.
+  const [themSource, setThemSource] = useState<string | undefined>(undefined);
 
   // Ctrl+F searches all meetings.
   useEffect(() => {
@@ -200,7 +204,7 @@ export function MeetingList({
   const mine = settings.myMeetingLanguage && settings.myMeetingLanguage !== settings.meetingLanguage
     ? LANGUAGE_NAMES[settings.myMeetingLanguage] ?? settings.myMeetingLanguage
     : null;
-  const start = () => onStart(title.trim());
+  const start = () => onStart(title.trim(), themSource);
 
   return (
     <div className="page-inner">
@@ -236,6 +240,7 @@ export function MeetingList({
           onChange={(e) => onSettings({ ...settings, meetingContext: e.target.value })}
           onKeyDown={(e) => e.key === "Enter" && !starting && start()}
         />
+        <ListenTo settings={settings} onSettings={onSettings} onChange={setThemSource} />
         <div className="hero-hint">
           <span>
             <b>Mic</b> and <b>computer audio</b>

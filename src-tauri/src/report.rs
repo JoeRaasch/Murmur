@@ -61,7 +61,7 @@ fn windows_version() -> String {
     }
 }
 
-fn reg_string(value: &str) -> Option<String> {
+pub(crate) fn reg_string(value: &str) -> Option<String> {
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
     let key = HSTRING::from(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");

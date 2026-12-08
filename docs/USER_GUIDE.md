@@ -211,9 +211,21 @@ It works with any call app (Zoom, Teams, Meet and the rest) because it records y
 
 > Laws and company rules may require everyone's consent. Tell people when a meeting is being transcribed.
 
+### Choosing what to record
+
+The **Listen to** picker sets what Murmur records as the other side. **All computer audio** (the default) records whatever plays on your Windows default speakers or headphones. Pick an app, such as Teams or Zoom, to record only that app's sound, whichever speakers or headset it plays to.
+
+The picker lists the apps playing sound right now. If your call app isn't listed, start the call and click the refresh button beside the picker. A web browser records all of its tabs.
+
+Murmur remembers the app you picked last time and picks it again if it's playing. If it isn't, it uses **All computer audio**. Starting a meeting from the call prompt picks the call app for you, and remembers it too.
+
+While recording, a chip shows what Murmur listens to for the other side. If the app closes, the chip says **Waiting for [app]…** and Murmur reconnects by itself when the app plays sound again. Your mic keeps recording meanwhile.
+
+> Choosing an app needs Windows 10 version 2004 or later. On older versions the picker is hidden and All computer audio is used.
+
 ### You and everyone else
 
-Your microphone is always **You**. Everything your computer plays (the other people on the call) is recorded from your default speakers or headphones and labelled by voice: Speaker 1, Speaker 2, and so on. The two level meters at the top show both sides.
+Your microphone is always **You**. The other people on the call are recorded from the source you chose under **Listen to** (by default, your default speakers or headphones) and labelled by voice: Speaker 1, Speaker 2, and so on. The two level meters at the top show both sides.
 
 While someone on the other side is mid-sentence, a grey draft of what they've said so far updates every second and a half. It's replaced by the final line when they pause.
 
@@ -441,9 +453,9 @@ Changes save on their own; a small Saved message confirms it.
 - Murmur uses your Windows default microphone. Check which one that is in Windows' Sound settings.
 - In Windows Settings → Privacy & security → Microphone, **Let desktop apps access your microphone** must be on.
 
-### The other side of a call is missing
+### Murmur only hears me in a call
 
-Murmur records whatever plays on your **default** speakers or headphones. If your call app plays through a different device, the "Them" meter stays flat and only your lines appear. Make that device the default in Windows' Sound settings (or in the volume menu on the taskbar) before you start recording.
+By default Murmur records whatever plays on your **default** speakers or headphones. If your call app plays to a different headset, the "Them" meter stays flat and only your lines appear. In *Meetings → Listen to*, pick that app (for example **Teams**) and start the recording. Picking an app works whatever device it plays to.
 
 ### The first use is slow
 
